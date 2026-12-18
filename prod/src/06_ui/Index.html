@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include_('06_ui/Styles') ?>
+</head>
+<body>
+  <header>
+    <h1>Properlia</h1>
+    <span class="badge" id="env-badge"><?= env ?></span>
+  </header>
+
+  <section class="card">
+    <h2>Estado del entorno</h2>
+    <dl>
+      <dt>Entorno</dt><dd id="env">—</dd>
+      <dt>Usuario ejecutor</dt><dd id="user">—</dd>
+      <dt>Permisos</dt><dd id="perms">—</dd>
+      <dt>Conexión</dt><dd id="connection">Cargando…</dd>
+      <dt>Recursos</dt><dd id="links">—</dd>
+    </dl>
+    <button id="refresh" type="button">Actualizar estado</button>
+  </section>
+
+  <section class="card">
+    <h2>Verificación de integración</h2>
+    <p class="muted">Solo lectura: valida identidad, configuración y conexión con el Registro Central. No crea ni modifica recursos.</p>
+    <button id="run-test" type="button">Verificar conexión</button>
+    <div id="test-result" class="muted">Sin ejecutar.</div>
+  </section>
+
+  <?!= include_('06_ui/Client') ?>
+</body>
+</html>

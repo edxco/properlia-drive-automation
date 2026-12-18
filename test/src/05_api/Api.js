@@ -1,0 +1,70 @@
+/**
+ * Endpoints para la interfaz (google.script.run). Todos validan acceso en el servidor.
+ * Ninguno acepta un correo del cliente: la identidad sale de Identity (Session).
+ * Devuelven objetos simples (serializables). Los errores se convierten en {error, code}.
+ */
+function api_getStatus() {
+  return safe_(function () {
+    Identity.assertAuthorized();
+    return EnvironmentService.getStatus();
+  });
+}
+
+function api_runIntegrationTest() {
+  return safe_(function () {
+    Identity.assertAuthorized();
+    return IntegrationTestService.run();
+  });
+}
+
+/** Permisos del usuario autenticado. Solo informativo: cada acción se valida de nuevo. */
+function api_getMyPermissions() {
+  return safe_(function () {
+    var email = Identity.assertAuthorized();
+    var policy = AuthorizationPolicy.create();
+    return {
+      email: email,
+      canRegister: policy.canRegister(email),
+      canApproveDuplicate: policy.canApproveDuplicate(email)
+    };
+  });
+}
+
+function api_previewRegistration(datos) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    return RegistrationFactory.create().previewRegistration(datos);
+  });
+}
+
+function api_submitRegistration(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    // La aprobación de duplicados la valida RegistrationService con la identidad del servidor.
+    return RegistrationFactory.create().submitRegistration(sanitizeRequest_(request));
+  });
+}
+
+/** Copia solo los campos esperados; descarta cualquier dato de identidad enviado por el cliente. */
+function sanitizeRequest_(request) {
+  request = request && typeof request === 'object' ? request : {};
+  var clean = { operationId: request.operationId, datos: request.datos };
+  var a = request.autorizacion;
+  if (a && typeof a === 'object') {
+    clean.autorizacion = {
+      motivo: a.motivo,
+      baseKey: a.baseKey,
+      acknowledgedKeys: Array.isArray(a.acknowledgedKeys) ? a.acknowledgedKeys.slice() : []
+    };
+  }
+  return clean;
+}
+
+function safe_(fn) {
+  try {
+    return fn();
+  } catch (e) {
+    Logger.log('[API] ' + (e.code || 'UNEXPECTED') + ': ' + e.message);
+    return { error: e.message, code: e.code || 'UNEXPECTED' };
+  }
+}

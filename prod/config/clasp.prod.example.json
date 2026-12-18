@@ -1,0 +1,5 @@
+{
+  "_nota": "Plantilla. No copiar como clasp.prod.json hasta crear el proyecto Apps Script de producción y confirmar su Script ID.",
+  "scriptId": "PENDIENTE_SCRIPT_ID_PRODUCCION",
+  "rootDir": "src"
+}

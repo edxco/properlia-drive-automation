@@ -1,0 +1,18 @@
+{
+  "name": "properlia-produccion",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Properlia - proyecto Google Apps Script dedicado exclusivamente a PROD",
+  "scripts": {
+    "env:prod": "node scripts/use-env.js prod",
+    "status:prod": "node scripts/use-env.js prod && clasp status",
+    "push:prod": "npm test && node scripts/check-prod-config.js && node scripts/use-env.js prod && clasp push",
+    "pull:prod": "node scripts/use-env.js prod && clasp pull",
+    "check:prod": "node scripts/check-syntax.js",
+    "check:prod:ready": "npm run check:prod && node scripts/check-prod-config.js",
+    "test": "npm run check:prod && node --test tests/unit/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

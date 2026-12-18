@@ -1,0 +1,8 @@
+{
+  "_nota": "Referencia de Script Properties del proyecto Properlia [TEST]. Capturar manualmente en Apps Script > Configuración del proyecto > Propiedades de la secuencia de comandos. No poner valores reales ni secretos en el repositorio. ALLOWED_USER_EMAIL es heredada y no controla el acceso multiusuario P-08.",
+  "ENV": "TEST",
+  "ROOT_FOLDER_ID": "(lo escribe setupTestEnvironment)",
+  "REGISTRY_SHEET_ID": "(lo escribe setupTestEnvironment)",
+  "REGISTRAR_EMAILS": "leslie.cabrera@kwmexico.mx,eduardon.baeza@gmail.com,eduardiximo@gmail.com",
+  "DUPLICATE_APPROVER_EMAILS": "leslie.cabrera@kwmexico.mx"
+}

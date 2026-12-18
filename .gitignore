@@ -6,3 +6,12 @@ node_modules/
 # Valores reales de Script Properties
 config/*.local.json
 .DS_Store
+# Respaldos y archivos locales
+.local-backups/
+test/Archive.zip
+
+# Archivos locales de configuración
+**/config/*.local.json
+
+# Archivos del sistema
+**/.DS_Store

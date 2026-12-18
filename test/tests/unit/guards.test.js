@@ -84,7 +84,7 @@ test('rechaza pestañas adicionales o faltantes', () => {
 
 test('rechaza encabezados que no coinciden con RegistrySchema', () => {
   const { ctx, values } = ctxWith({ ENV: 'TEST', ROOT_FOLDER_ID: ROOT_ID, REGISTRY_SHEET_ID: REGISTRY_ID });
-  const altered = { ...values, "'Propiedades'!A1:Y1": [['ID', 'Clave'] ] };
+  const altered = { ...values, "'Propiedades'!A1:AC1": [['ID', 'Clave'] ] };
   const { ctx: badCtx } = ctxWith({ ENV: 'TEST', ROOT_FOLDER_ID: ROOT_ID, REGISTRY_SHEET_ID: REGISTRY_ID }, { values: altered });
   assert.throws(() => badCtx.EnvironmentGuard.assertRegistrySpreadsheet(REGISTRY_ID), /REGISTRY_HEADERS_MISMATCH/);
 });

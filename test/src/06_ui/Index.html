@@ -23,6 +23,102 @@
     <button id="refresh" type="button">Actualizar estado</button>
   </section>
 
+  <section class="card" id="registration-card">
+    <h2>Registrar propiedad</h2>
+    <p class="muted">Completa la clasificación institucional, los datos generales y al menos un propietario. La vista previa valida la información y consulta duplicados; no guarda la propiedad.</p>
+    <div id="registration-access" class="notice muted">Verificando permisos de registro…</div>
+
+    <form id="registration-form" novalidate>
+      <fieldset id="property-fields">
+        <legend>Clasificación de la propiedad</legend>
+        <div class="grid">
+          <label>Origen
+            <select name="origen" required>
+              <option value="">Selecciona el origen</option>
+              <? catalog.origins.forEach(function (item) { ?>
+                <option value="<?= item.formValue ?>"><?= item.name ?></option>
+              <? }); ?>
+            </select>
+          </label>
+          <label>Modalidad comercial
+            <select name="modalidad" required>
+              <option value="">Selecciona la modalidad</option>
+              <? catalog.modalities.forEach(function (item) { ?>
+                <option value="<?= item.formValue ?>"><?= item.name ?></option>
+              <? }); ?>
+            </select>
+          </label>
+          <label>Tipo de propiedad
+            <select name="tipo" required>
+              <option value="">Selecciona el tipo</option>
+              <? catalog.types.forEach(function (item) { ?>
+                <option value="<?= item.formValue ?>"><?= item.name ?></option>
+              <? }); ?>
+            </select>
+          </label>
+          <label>Zona
+            <select name="zona" required>
+              <option value="">Selecciona la zona</option>
+              <? catalog.zones.forEach(function (item) { ?>
+                <option value="<?= item.formValue ?>"><?= item.name ?></option>
+              <? }); ?>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset id="general-fields">
+        <legend>Datos generales</legend>
+        <label>Título de la propiedad
+          <input name="titulo" type="text" maxlength="180" required placeholder="Ej. Casa en venta en Cholula">
+        </label>
+        <label>Dirección o ubicación identificable
+          <input name="direccion" type="text" maxlength="300" required placeholder="Calle, número, colonia o referencia suficiente">
+          <small>Este campo es obligatorio. No uses una ubicación aproximada si no permite identificar la propiedad.</small>
+        </label>
+        <label>Ciudad o municipio
+          <input name="ciudad" type="text" maxlength="120" required placeholder="Ej. San Pedro Cholula">
+        </label>
+        <div class="grid">
+          <label>Terreno (m²)
+            <input name="terrenoM2" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 164">
+          </label>
+          <label>Construcción (m²)
+            <input name="construccionM2" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 176">
+          </label>
+          <label>Precio
+            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 3150000">
+          </label>
+          <label>Moneda
+            <select name="moneda"><option value="MXN" selected>MXN — Peso mexicano</option></select>
+          </label>
+        </div>
+        <div class="grid">
+          <label>Enlace comercial (opcional)
+            <input name="linkComercial" type="url" placeholder="https://…">
+          </label>
+          <label>Enlace jurídico (opcional)
+            <input name="linkJuridico" type="url" placeholder="https://…">
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset id="owners-fieldset">
+        <legend>Propietarios</legend>
+        <p class="muted">El sistema exige nombre, teléfono, correo y estado civil de cada propietario. Estos datos se guardan en la pestaña restringida «Propietarios».</p>
+        <div id="owners-list"></div>
+        <button id="add-owner" class="secondary" type="button">Agregar otro propietario</button>
+      </fieldset>
+
+      <div class="actions">
+        <button id="preview-registration" type="button">Validar y consultar duplicados</button>
+        <button id="submit-registration" type="button" disabled>Registrar propiedad</button>
+      </div>
+      <div id="registration-result" class="result muted" aria-live="polite">Aún no se ha realizado la vista previa.</div>
+      <div id="duplicate-authorization" hidden></div>
+    </form>
+  </section>
+
   <section class="card">
     <h2>Prueba de integración</h2>
     <p class="muted">Solo lectura: valida identidad, configuración y conexión con el Registro Central. No crea ni modifica recursos.</p>

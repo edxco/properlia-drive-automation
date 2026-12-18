@@ -35,7 +35,7 @@
           <label>Origen
             <select name="origen" required>
               <option value="">Selecciona el origen</option>
-              <? KEY_CATALOG.origins.forEach(function (item) { ?>
+              <? catalog.origins.forEach(function (item) { ?>
                 <option value="<?= item.formValue ?>"><?= item.name ?></option>
               <? }); ?>
             </select>
@@ -43,7 +43,7 @@
           <label>Modalidad comercial
             <select name="modalidad" required>
               <option value="">Selecciona la modalidad</option>
-              <? KEY_CATALOG.modalities.forEach(function (item) { ?>
+              <? catalog.modalities.forEach(function (item) { ?>
                 <option value="<?= item.formValue ?>"><?= item.name ?></option>
               <? }); ?>
             </select>
@@ -51,7 +51,7 @@
           <label>Tipo de propiedad
             <select name="tipo" required>
               <option value="">Selecciona el tipo</option>
-              <? KEY_CATALOG.types.forEach(function (item) { ?>
+              <? catalog.types.forEach(function (item) { ?>
                 <option value="<?= item.formValue ?>"><?= item.name ?></option>
               <? }); ?>
             </select>
@@ -59,7 +59,7 @@
           <label>Zona
             <select name="zona" required>
               <option value="">Selecciona la zona</option>
-              <? KEY_CATALOG.zones.forEach(function (item) { ?>
+              <? catalog.zones.forEach(function (item) { ?>
                 <option value="<?= item.formValue ?>"><?= item.name ?></option>
               <? }); ?>
             </select>

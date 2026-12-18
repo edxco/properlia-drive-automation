@@ -133,6 +133,7 @@
       card.appendChild(grid);
       $('owners-list').appendChild(card);
       renumberOwners();
+      if (currentPreview) invalidatePreview();
     }
 
     function renumberOwners() {
@@ -385,8 +386,13 @@
     $('add-owner').addEventListener('click', addOwner);
     $('preview-registration').addEventListener('click', previewRegistration);
     $('submit-registration').addEventListener('click', submitRegistration);
-    $('registration-form').addEventListener('input', invalidatePreview);
-    $('registration-form').addEventListener('change', invalidatePreview);
+    function onPropertyDataChanged(event) {
+      // La captura de reconocimientos y el motivo de duplicado no alteran los datos previsualizados.
+      if (event.target && event.target.closest && event.target.closest('#duplicate-authorization')) return;
+      invalidatePreview();
+    }
+    $('registration-form').addEventListener('input', onPropertyDataChanged);
+    $('registration-form').addEventListener('change', onPropertyDataChanged);
 
     addOwner();
     loadStatus();

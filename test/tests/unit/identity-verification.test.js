@@ -6,14 +6,14 @@ const { loadGas } = require('../helpers/gas-loader');
 
 const LESLIE = 'leslie.cabrera@kwmexico.mx';
 const EDUARDO = 'eduardon.baeza@gmail.com';
-const EDUARDIXIMO = 'eduardiximo@gmail.com';
+const EDUARDO_YAHOO = 'eduardo.baeza@yahoo.com';
 const EXTERNO = 'externo@gmail.com';
 
 // Mismos valores que Script Properties de TEST (config/script-properties.test.example.json).
 const PROPS = {
   ENV: 'TEST',
   ALLOWED_USER_EMAIL: LESLIE,
-  REGISTRAR_EMAILS: `${LESLIE},${EDUARDO},${EDUARDIXIMO}`,
+  REGISTRAR_EMAILS: `${LESLIE},${EDUARDO},${EDUARDO_YAHOO}`,
   DUPLICATE_APPROVER_EMAILS: LESLIE
 };
 
@@ -74,7 +74,7 @@ test('3b. activo y efectivo iguales salvo mayúsculas y espacios se consideran l
 
 // 4–6. Usuarios autorizados
 
-for (const [n, name, email] of [[4, 'Leslie', LESLIE], [5, 'Eduardo Baeza', EDUARDO], [6, 'Eduardiximo', EDUARDIXIMO]]) {
+for (const [n, name, email] of [[4, 'Leslie', LESLIE], [5, 'Eduardo Baeza', EDUARDO], [6, 'Eduardo (Yahoo)', EDUARDO_YAHOO]]) {
   test(`${n}. identidad válida de ${name}: acceso permitido`, () => {
     const id = identity(email, email);
     assert.equal(id.requireVerifiedUser(), email);
@@ -98,7 +98,7 @@ test('7b. estar solo en DUPLICATE_APPROVER_EMAILS o en ALLOWED_USER_EMAIL no da 
 });
 
 test('7c. ALLOWED_USER_EMAIL distinta no bloquea a los registradores P-08', () => {
-  for (const email of [LESLIE, EDUARDO, EDUARDIXIMO]) {
+  for (const email of [LESLIE, EDUARDO, EDUARDO_YAHOO]) {
     assert.equal(identity(email, email, { ALLOWED_USER_EMAIL: 'otra@example.com' }).assertAuthorized(), email);
   }
 });
@@ -108,6 +108,6 @@ test('7c. ALLOWED_USER_EMAIL distinta no bloquea a los registradores P-08', () =
 test('8. solo Leslie puede aprobar duplicados', () => {
   assert.equal(identity(LESLIE, LESLIE).assertCanApproveDuplicates(), LESLIE);
   assert.equal(code(() => identity(EDUARDO, EDUARDO).assertCanApproveDuplicates()), 'PERMISO_DENEGADO');
-  assert.equal(code(() => identity(EDUARDIXIMO, EDUARDIXIMO).assertCanApproveDuplicates()), 'PERMISO_DENEGADO');
+  assert.equal(code(() => identity(EDUARDO_YAHOO, EDUARDO_YAHOO).assertCanApproveDuplicates()), 'PERMISO_DENEGADO');
   assert.equal(code(() => identity(LESLIE, '').assertCanApproveDuplicates()), 'IDENTITY_UNVERIFIED');
 });

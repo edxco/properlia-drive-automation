@@ -10,7 +10,7 @@ const REGISTRY_ID = '1kSDc3VdZpvPh2oxdD8R8zudSGzZzhfbaSH4S6aHel0g';
 const ROOT_ID = '1-KTE76Sia0kGGOb5-GxUYt4Nha49W1Xo';
 const LESLIE = 'leslie.cabrera@kwmexico.mx';
 const EDUARDO = 'eduardon.baeza@gmail.com';
-const EDUARDIXIMO = 'eduardiximo@gmail.com';
+const EDUARDO_YAHOO = 'eduardo.baeza@yahoo.com';
 const EXTERNO = 'externo@gmail.com';
 const OP = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
@@ -32,7 +32,7 @@ const FILES = [
 function build({ active, effective, registry } = {}) {
   const store = {
     ENV: 'TEST', ALLOWED_USER_EMAIL: LESLIE, ROOT_FOLDER_ID: ROOT_ID, REGISTRY_SHEET_ID: REGISTRY_ID,
-    REGISTRAR_EMAILS: `${LESLIE},${EDUARDO},${EDUARDIXIMO}`, DUPLICATE_APPROVER_EMAILS: LESLIE
+    REGISTRAR_EMAILS: `${LESLIE},${EDUARDO},${EDUARDO_YAHOO}`, DUPLICATE_APPROVER_EMAILS: LESLIE
   };
   const read = (v) => (typeof v === 'function' ? v() : v);
   const effectiveValue = effective === undefined ? active : effective;
@@ -86,7 +86,7 @@ function submitDuplicate(email, autorizacion = auth()) {
 
 // 1–3. Los tres usuarios autorizados acceden
 
-for (const [name, email, approver] of [['Leslie', LESLIE, true], ['Eduardo Baeza', EDUARDO, false], ['Eduardiximo', EDUARDIXIMO, false]]) {
+for (const [name, email, approver] of [['Leslie', LESLIE, true], ['Eduardo (Gmail)', EDUARDO, false], ['Eduardo (Yahoo)', EDUARDO_YAHOO, false]]) {
   test(`P-08 #1-3: ${name} accede a la Web App y recibe sus permisos reales`, () => {
     const { ctx } = build({ active: email });
     assert.equal(ctx.Identity.assertAuthorized(), email);
@@ -107,8 +107,8 @@ for (const [name, email, approver] of [['Leslie', LESLIE, true], ['Eduardo Baeza
 }
 
 test('P-08 #1-3: mayúsculas y espacios en el correo de sesión se normalizan', () => {
-  const { ctx } = build({ active: '  EduardiXimo@Gmail.com ' });
-  assert.equal(ctx.Identity.assertAuthorized(), EDUARDIXIMO);
+  const { ctx } = build({ active: '  Eduardo.Baeza@Yahoo.com ' });
+  assert.equal(ctx.Identity.assertAuthorized(), EDUARDO_YAHOO);
 });
 
 // 4. Usuario externo
@@ -137,7 +137,7 @@ test('P-08 #5: Leslie aprueba un duplicado y se asigna el sufijo -02', () => {
   assert.equal(repo.snapshot().properties.length, 2);
 });
 
-for (const [name, email] of [['Eduardo Baeza', EDUARDO], ['Eduardiximo', EDUARDIXIMO]]) {
+for (const [name, email] of [['Eduardo (Gmail)', EDUARDO], ['Eduardo (Yahoo)', EDUARDO_YAHOO]]) {
   test(`P-08 #6-7: ${name} no puede aprobar duplicados (validación en servidor)`, () => {
     const { ctx, r, repo } = submitDuplicate(email);
     assert.equal(r.errors[0].code, 'PERMISO_DENEGADO');
@@ -194,11 +194,11 @@ test('P-08 #9: Eduardo no puede suplantar a Leslie con autorizacion.by ni campos
 });
 
 test('P-08 #9: campos de identidad en la raíz de la solicitud se descartan', () => {
-  const { ctx, calls } = build({ active: EDUARDIXIMO });
+  const { ctx, calls } = build({ active: EDUARDO_YAHOO });
   const r = ctx.api_submitRegistration({ operationId: OP, datos: F.registrationInput(), email: LESLIE, user: LESLIE, identity: LESLIE });
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(calls.requests.at(-1).submit).sort(), ['datos', 'operationId']);
-  assert.equal(ctx.api_getMyPermissions(LESLIE).email, EDUARDIXIMO);
+  assert.equal(ctx.api_getMyPermissions(LESLIE).email, EDUARDO_YAHOO);
 });
 
 test('P-08 #9: Leslie con autorizacion.by ajeno sigue aprobando como ella misma', () => {

@@ -80,6 +80,20 @@
           <input name="ciudad" type="text" maxlength="120" required placeholder="Ej. San Pedro Cholula">
         </label>
         <div class="grid">
+          <label>Terreno (m²)
+            <input name="terrenoM2" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 164">
+          </label>
+          <label>Construcción (m²)
+            <input name="construccionM2" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 176">
+          </label>
+          <label>Precio
+            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 3150000">
+          </label>
+          <label>Moneda
+            <select name="moneda"><option value="MXN" selected>MXN — Peso mexicano</option></select>
+          </label>
+        </div>
+        <div class="grid">
           <label>Enlace comercial (opcional)
             <input name="linkComercial" type="url" placeholder="https://…">
           </label>

@@ -153,6 +153,10 @@
         titulo: form.elements.titulo.value.trim(),
         direccion: form.elements.direccion.value.trim(),
         ciudad: form.elements.ciudad.value.trim(),
+        terrenoM2: form.elements.terrenoM2.value === '' ? '' : Number(form.elements.terrenoM2.value),
+        construccionM2: form.elements.construccionM2.value === '' ? '' : Number(form.elements.construccionM2.value),
+        precio: form.elements.precio.value === '' ? '' : Number(form.elements.precio.value),
+        moneda: form.elements.moneda.value || 'MXN',
         linkComercial: form.elements.linkComercial.value.trim(),
         linkJuridico: form.elements.linkJuridico.value.trim(),
         propietarios: []

@@ -79,6 +79,24 @@ test('submitRegistration valida nombre, teléfono, correo y estado civil de cada
   assert.equal(s.lock.acquisitions, 0);
 });
 
+test('submitRegistration rechaza superficies y precio negativos antes del bloqueo', () => {
+  for (const field of ['terrenoM2', 'construccionM2', 'precio']) {
+    const s = setup();
+    const r = s.service.submitRegistration({ operationId: OP, datos: validInput({ [field]: -1 }) });
+    assert.equal(r.status, 'INVALID');
+    assert.ok(r.errors.some((e) => e.code === 'INVALID_NUMBER' && e.field === field));
+    assert.equal(s.lock.acquisitions, 0);
+    assert.equal(s.repository.writes, 0);
+  }
+});
+
+test('submitRegistration rechaza moneda distinta de MXN', () => {
+  const s = setup();
+  const r = s.service.submitRegistration({ operationId: OP, datos: validInput({ moneda: 'USD' }) });
+  assert.ok(r.errors.some((e) => e.code === 'INVALID_CURRENCY'));
+  assert.equal(s.lock.acquisitions, 0);
+});
+
 test('submitRegistration acepta teléfono de 10 dígitos y +52', () => {
   const s = setup();
   const r = s.service.submitRegistration({ operationId: OP, datos: validInput({ propietarios: [F.owner({ telefono: '+52 222 123 4567' })] }) });
@@ -96,6 +114,10 @@ test('registro disponible crea propiedad, propietario, documentos pendientes y a
   assert.equal(r.technicalState, 'REGISTRADA');
   assert.equal(r.expediente, 'Incompleto');
   assert.equal(snapshot.properties.length, 1);
+  assert.equal(snapshot.properties[0].terrenoM2, 164);
+  assert.equal(snapshot.properties[0].construccionM2, 176);
+  assert.equal(snapshot.properties[0].precio, 3150000);
+  assert.equal(snapshot.properties[0].moneda, 'MXN');
   assert.equal(snapshot.owners.length, 1);
   assert.equal(snapshot.documents.length, 3);
   assert.deepEqual(snapshot.documents.map((d) => d.tipo).sort(), ['CURP', 'Comprobante de domicilio', 'Identificación oficial'].sort());

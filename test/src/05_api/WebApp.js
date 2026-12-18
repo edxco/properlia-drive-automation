@@ -8,6 +8,8 @@ function doGet() {
   }
   var t = HtmlService.createTemplateFromFile('06_ui/Index');
   t.env = Config.get(CONSTANTS.PROP.ENV) || 'SIN ENV';
+  // La interfaz consume el catálogo institucional vigente; no duplica opciones ni códigos.
+  t.catalog = KEY_CATALOG;
   return t.evaluate()
     .setTitle(CONSTANTS.PROJECT_NAME + ' [' + t.env + ']')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');

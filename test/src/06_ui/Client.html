@@ -1,6 +1,20 @@
 <script>
   (function () {
     var $ = function (id) { return document.getElementById(id); };
+    var canRegister = false;
+    var canApproveDuplicate = false;
+    var currentPreview = null;
+    var previewSnapshot = '';
+    var operationId = newUuid();
+    var ownerCount = 0;
+    var submitting = false;
+
+    function newUuid() {
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        var r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+      });
+    }
 
     function setText(id, text, cls) {
       var el = $(id); el.textContent = text; el.className = cls || '';
@@ -48,14 +62,320 @@
       google.script.run.withSuccessHandler(renderStatus).withFailureHandler(fail('connection')).api_getStatus();
     }
 
-    // Solo informativo: el servidor valida cada acción con la identidad de la sesión.
     function renderPermissions(p) {
-      if (p.error) { setText('perms', p.error, 'bad'); return; }
-      setText('perms', 'Registrar: ' + (p.canRegister ? 'sí' : 'no') + ' · Aprobar duplicados: ' + (p.canApproveDuplicate ? 'sí' : 'no'));
+      if (p.error) {
+        setText('perms', p.error, 'bad');
+        setText('registration-access', 'No fue posible verificar los permisos. El formulario queda deshabilitado.', 'bad');
+        $('property-fields').disabled = true;
+        $('general-fields').disabled = true;
+        $('owners-fieldset').disabled = true;
+        $('preview-registration').disabled = true;
+        $('add-owner').disabled = true;
+        return;
+      }
+      canRegister = !!p.canRegister;
+      canApproveDuplicate = !!p.canApproveDuplicate;
+      setText('perms', 'Registrar: ' + (canRegister ? 'sí' : 'no') + ' · Aprobar duplicados: ' + (canApproveDuplicate ? 'sí' : 'no'));
+      setText('registration-access', canRegister ? 'Tu cuenta está autorizada para registrar en este entorno.' : 'Tu cuenta no tiene permiso para registrar propiedades.');
+      if (!canRegister) {
+        $('property-fields').disabled = true;
+        $('general-fields').disabled = true;
+        $('owners-fieldset').disabled = true;
+        $('preview-registration').disabled = true;
+        $('add-owner').disabled = true;
+      }
     }
 
     function loadPermissions() {
-      google.script.run.withSuccessHandler(renderPermissions).withFailureHandler(fail('perms')).api_getMyPermissions();
+      google.script.run.withSuccessHandler(renderPermissions).withFailureHandler(fail('registration-access')).api_getMyPermissions();
+    }
+
+    function addOwner() {
+      ownerCount += 1;
+      var card = document.createElement('div');
+      card.className = 'owner-card';
+      card.setAttribute('data-owner-card', '');
+      var heading = document.createElement('div');
+      heading.className = 'owner-heading';
+      var title = document.createElement('h3');
+      title.textContent = 'Propietario ' + ownerCount;
+      heading.appendChild(title);
+      if (ownerCount > 1) {
+        var remove = document.createElement('button');
+        remove.type = 'button'; remove.className = 'secondary remove-owner'; remove.textContent = 'Quitar';
+        remove.addEventListener('click', function () { card.remove(); invalidatePreview(); renumberOwners(); });
+        heading.appendChild(remove);
+      }
+      card.appendChild(heading);
+
+      var grid = document.createElement('div');
+      grid.className = 'grid';
+      [
+        { name: 'nombreCompleto', label: 'Nombre completo', type: 'text', placeholder: 'Nombre y apellidos' },
+        { name: 'telefono', label: 'Teléfono', type: 'tel', placeholder: '10 dígitos', pattern: '[0-9+() -]{10,18}' },
+        { name: 'correo', label: 'Correo electrónico', type: 'email', placeholder: 'correo@ejemplo.com' }
+      ].forEach(function (field) {
+        var label = document.createElement('label'); label.textContent = field.label;
+        var input = document.createElement('input');
+        input.name = field.name; input.type = field.type; input.required = true;
+        input.setAttribute('data-owner-field', field.name);
+        input.placeholder = field.placeholder;
+        if (field.pattern) input.pattern = field.pattern;
+        label.appendChild(input); grid.appendChild(label);
+      });
+      var civilLabel = document.createElement('label'); civilLabel.textContent = 'Estado civil';
+      var civil = document.createElement('select'); civil.name = 'estadoCivil'; civil.required = true;
+      civil.setAttribute('data-owner-field', 'estadoCivil');
+      [['','Selecciona el estado civil'],['Soltero(a)','Soltero(a)'],['Casado(a)','Casado(a)'],['Divorciado(a)','Divorciado(a)'],['Viudo(a)','Viudo(a)'],['Unión libre','Unión libre']].forEach(function (optionData) {
+        var option = document.createElement('option'); option.value = optionData[0]; option.textContent = optionData[1]; civil.appendChild(option);
+      });
+      civilLabel.appendChild(civil); grid.appendChild(civilLabel);
+      card.appendChild(grid);
+      $('owners-list').appendChild(card);
+      renumberOwners();
+      if (currentPreview) invalidatePreview();
+    }
+
+    function renumberOwners() {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-owner-card]'), function (card, index) {
+        var heading = card.querySelector('h3');
+        if (heading) heading.textContent = 'Propietario ' + (index + 1);
+      });
+    }
+
+    function collectData() {
+      var form = $('registration-form');
+      var data = {
+        origen: form.elements.origen.value,
+        modalidad: form.elements.modalidad.value,
+        tipo: form.elements.tipo.value,
+        zona: form.elements.zona.value,
+        titulo: form.elements.titulo.value.trim(),
+        direccion: form.elements.direccion.value.trim(),
+        ciudad: form.elements.ciudad.value.trim(),
+        terrenoM2: form.elements.terrenoM2.value === '' ? '' : Number(form.elements.terrenoM2.value),
+        construccionM2: form.elements.construccionM2.value === '' ? '' : Number(form.elements.construccionM2.value),
+        precio: form.elements.precio.value === '' ? '' : Number(form.elements.precio.value),
+        moneda: form.elements.moneda.value || 'MXN',
+        linkComercial: form.elements.linkComercial.value.trim(),
+        linkJuridico: form.elements.linkJuridico.value.trim(),
+        propietarios: []
+      };
+      Array.prototype.forEach.call(document.querySelectorAll('[data-owner-card]'), function (card) {
+        var owner = {};
+        Array.prototype.forEach.call(card.querySelectorAll('[data-owner-field]'), function (input) {
+          owner[input.getAttribute('data-owner-field')] = input.value.trim();
+        });
+        data.propietarios.push(owner);
+      });
+      return data;
+    }
+
+    function invalidatePreview() {
+      if (submitting) return;
+      currentPreview = null;
+      previewSnapshot = '';
+      operationId = newUuid();
+      $('submit-registration').disabled = true;
+      $('duplicate-authorization').hidden = true;
+      $('duplicate-authorization').textContent = '';
+      setText('registration-result', 'Los datos cambiaron. Ejecuta una nueva vista previa antes de registrar.', 'muted');
+    }
+
+    function appendList(parent, items) {
+      var ul = document.createElement('ul');
+      (items || []).forEach(function (item) {
+        var li = document.createElement('li');
+        li.textContent = (item.field ? item.field + ': ' : '') + (item.message || item.code || String(item));
+        ul.appendChild(li);
+      });
+      parent.appendChild(ul);
+    }
+
+    function renderPreview(r, data) {
+      currentPreview = r;
+      previewSnapshot = JSON.stringify(data);
+      var box = $('registration-result');
+      box.textContent = '';
+      box.className = 'result';
+
+      if (r.error) {
+        box.className = 'result bad'; box.textContent = r.error; return;
+      }
+
+      var heading = document.createElement('p');
+      heading.className = r.ok ? 'ok' : 'bad';
+      heading.textContent = r.status === 'DISPONIBLE' ? 'Validación correcta. No se encontraron duplicados.' :
+        (r.status === 'DUPLICADO' ? 'Se encontró una posible duplicidad. Revisa los registros antes de continuar.' :
+        (r.status === 'INVALID' ? 'Hay campos que necesitan corrección.' : 'No fue posible completar la vista previa.'));
+      box.appendChild(heading);
+
+      if (r.baseKey) {
+        var key = document.createElement('p');
+        key.innerHTML = '<strong>Clave base:</strong> <span class="key"></span>';
+        key.querySelector('.key').textContent = r.baseKey;
+        box.appendChild(key);
+      }
+      if (r.proposedKey && r.status === 'DUPLICADO') {
+        var proposed = document.createElement('p');
+        proposed.textContent = 'Clave propuesta si se autoriza el duplicado: ' + r.proposedKey;
+        box.appendChild(proposed);
+      }
+      if (r.errors && r.errors.length) appendList(box, r.errors);
+      if (r.warnings && r.warnings.length) {
+        var warningTitle = document.createElement('p'); warningTitle.className = 'muted'; warningTitle.textContent = 'Advertencias'; box.appendChild(warningTitle);
+        appendList(box, r.warnings);
+      }
+      if (r.existing && r.existing.length) {
+        var existingTitle = document.createElement('h3'); existingTitle.textContent = 'Registros existentes con la misma clave'; box.appendChild(existingTitle);
+        r.existing.forEach(function (item) {
+          var row = document.createElement('div'); row.className = 'duplicate-item';
+          var p = document.createElement('p'); p.textContent = item.key + ' — ' + (item.titulo || 'Sin título') + ' — ' + (item.direccion || 'Sin dirección');
+          row.appendChild(p); box.appendChild(row);
+        });
+      }
+
+      $('submit-registration').disabled = !(r.status === 'DISPONIBLE' || (r.status === 'DUPLICADO' && canApproveDuplicate));
+      if (r.status === 'DUPLICADO' && canApproveDuplicate) renderDuplicateAuthorization(r);
+      else {
+        $('duplicate-authorization').hidden = true;
+        $('duplicate-authorization').textContent = '';
+      }
+    }
+
+    function renderDuplicateAuthorization(r) {
+      var area = $('duplicate-authorization');
+      area.hidden = false; area.textContent = '';
+      var title = document.createElement('h3'); title.textContent = 'Autorización explícita de duplicado'; area.appendChild(title);
+      var explanation = document.createElement('p'); explanation.className = 'muted';
+      explanation.textContent = 'Tu cuenta puede aprobar duplicados. Para continuar, confirma cada clave existente y escribe el motivo. Esta autorización quedará registrada en la auditoría.';
+      area.appendChild(explanation);
+      (r.existing || []).forEach(function (item) {
+        var label = document.createElement('label'); label.className = 'checkline';
+        var checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('data-ack-key', item.key);
+        label.appendChild(checkbox);
+        var span = document.createElement('span'); span.textContent = 'Revisé y reconozco ' + item.key + ' — ' + (item.titulo || 'Sin título'); label.appendChild(span);
+        area.appendChild(label);
+      });
+      var reasonLabel = document.createElement('label'); reasonLabel.textContent = 'Motivo de autorización (mínimo 10 caracteres)';
+      var reason = document.createElement('input'); reason.type = 'text'; reason.id = 'duplicate-reason'; reason.maxLength = 300;
+      reason.placeholder = 'Explica por qué debe registrarse esta propiedad adicional';
+      reasonLabel.appendChild(reason); area.appendChild(reasonLabel);
+      reason.addEventListener('input', updateSubmitAvailability);
+      Array.prototype.forEach.call(area.querySelectorAll('[data-ack-key]'), function (checkbox) {
+        checkbox.addEventListener('change', updateSubmitAvailability);
+      });
+      $('submit-registration').disabled = true;
+    }
+
+    function updateSubmitAvailability() {
+      if (!currentPreview) { $('submit-registration').disabled = true; return; }
+      if (currentPreview.status === 'DISPONIBLE') {
+        $('submit-registration').disabled = false;
+        return;
+      }
+      if (currentPreview.status === 'DUPLICADO' && canApproveDuplicate) {
+        var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-ack-key]'));
+        var allChecked = boxes.length > 0 && boxes.every(function (box) { return box.checked; });
+        var reason = $('duplicate-reason');
+        $('submit-registration').disabled = !allChecked || !reason || reason.value.trim().length < 10;
+      }
+    }
+
+    function previewRegistration() {
+      if (!canRegister || submitting) return;
+      var data = collectData();
+      if (!$('registration-form').reportValidity()) return;
+      currentPreview = null;
+      $('submit-registration').disabled = true;
+      $('preview-registration').disabled = true;
+      setText('registration-result', 'Validando datos y consultando duplicados…', 'result muted');
+      $('duplicate-authorization').hidden = true;
+      google.script.run
+        .withSuccessHandler(function (result) {
+          $('preview-registration').disabled = false;
+          renderPreview(result, data);
+        })
+        .withFailureHandler(function (e) {
+          $('preview-registration').disabled = false;
+          fail('registration-result')(e);
+        })
+        .api_previewRegistration(data);
+    }
+
+    function submitRegistration() {
+      if (!currentPreview || submitting || !canRegister) return;
+      var data = collectData();
+      if (JSON.stringify(data) !== previewSnapshot) { invalidatePreview(); return; }
+      var authorization = null;
+      if (currentPreview.status === 'DUPLICADO') {
+        if (!canApproveDuplicate) return;
+        var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-ack-key]'));
+        var acknowledgedKeys = boxes.filter(function (box) { return box.checked; }).map(function (box) { return box.getAttribute('data-ack-key'); });
+        var reason = $('duplicate-reason') ? $('duplicate-reason').value.trim() : '';
+        if (acknowledgedKeys.length !== boxes.length || reason.length < 10) {
+          setText('registration-result', 'Completa la autorización del duplicado antes de continuar.', 'result bad');
+          return;
+        }
+        authorization = { motivo: reason, baseKey: currentPreview.baseKey, acknowledgedKeys: acknowledgedKeys };
+      } else if (currentPreview.status !== 'DISPONIBLE') {
+        return;
+      }
+
+      var message = currentPreview.status === 'DUPLICADO'
+        ? '¿Confirmas la autorización y el registro de esta propiedad duplicada? Se escribirá en el Registro Central TEST y quedará auditado.'
+        : '¿Confirmas el registro de esta propiedad en el Registro Central TEST? Esta acción escribirá la propiedad, propietarios, documentos pendientes y auditoría.';
+      if (!window.confirm(message)) return;
+
+      submitting = true;
+      $('submit-registration').disabled = true;
+      $('preview-registration').disabled = true;
+      setText('registration-result', 'Enviando registro a TEST…', 'result muted');
+      var request = { operationId: operationId, datos: data };
+      if (authorization) request.autorizacion = authorization;
+      google.script.run
+        .withSuccessHandler(function (result) {
+          submitting = false;
+          $('preview-registration').disabled = false;
+          renderSubmitResult(result);
+          if (result && result.ok) {
+            $('property-fields').disabled = true;
+            $('general-fields').disabled = true;
+            $('owners-fieldset').disabled = true;
+            $('add-owner').disabled = true;
+            $('submit-registration').disabled = true;
+            $('preview-registration').disabled = true;
+          } else {
+            $('submit-registration').disabled = true;
+          }
+        })
+        .withFailureHandler(function (e) {
+          submitting = false;
+          $('preview-registration').disabled = false;
+          $('submit-registration').disabled = false;
+          fail('registration-result')(e);
+        })
+        .api_submitRegistration(request);
+    }
+
+    function renderSubmitResult(r) {
+      var box = $('registration-result'); box.textContent = ''; box.className = 'result';
+      if (r && r.ok) {
+        var title = document.createElement('p'); title.className = 'ok';
+        title.textContent = r.status === 'REPLAYED' ? 'El sistema reconoció un envío previo.' : 'Propiedad registrada correctamente en TEST.';
+        box.appendChild(title);
+        var key = document.createElement('p'); key.textContent = 'Clave institucional: ' + r.key; key.className = 'key'; box.appendChild(key);
+        var detail = document.createElement('p'); detail.textContent = 'ID interno: ' + r.id + ' · Expediente: ' + r.expediente; box.appendChild(detail);
+      } else {
+        var title = document.createElement('p'); title.className = 'bad';
+        title.textContent = 'El registro no se completó. Revisa el detalle y vuelve a consultar antes de reintentar.';
+        box.appendChild(title);
+        if (r && r.errors) appendList(box, r.errors);
+        if (r && r.existing) appendList(box, r.existing.map(function (item) { return { message: item.key + ' — ' + (item.titulo || '') }; }));
+        if (r && r.status === 'RETRYABLE') {
+          var note = document.createElement('p'); note.className = 'muted'; note.textContent = 'Conserva la misma información y operationId al reintentar. Ejecuta de nuevo la vista previa solo si cambiaste los datos.'; box.appendChild(note);
+        }
+      }
     }
 
     $('refresh').addEventListener('click', loadStatus);
@@ -67,6 +387,18 @@
         .api_runIntegrationTest();
     });
 
+    $('add-owner').addEventListener('click', addOwner);
+    $('preview-registration').addEventListener('click', previewRegistration);
+    $('submit-registration').addEventListener('click', submitRegistration);
+    function onPropertyDataChanged(event) {
+      // La captura de reconocimientos y el motivo de duplicado no alteran los datos previsualizados.
+      if (event.target && event.target.closest && event.target.closest('#duplicate-authorization')) return;
+      invalidatePreview();
+    }
+    $('registration-form').addEventListener('input', onPropertyDataChanged);
+    $('registration-form').addEventListener('change', onPropertyDataChanged);
+
+    addOwner();
     loadStatus();
     loadPermissions();
   })();

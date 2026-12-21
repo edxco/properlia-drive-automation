@@ -155,6 +155,11 @@ var RegistrationService = (function () {
       ['titulo', 'direccion', 'ciudad'].forEach(function (field) {
         if (!isText(datos[field])) errors.push(error('REQUIRED_FIELD', 'Este campo es obligatorio.', field));
       });
+      ['terrenoM2', 'construccionM2', 'precio'].forEach(function (field) {
+        var value = datos[field];
+        if (value !== undefined && value !== null && value !== '' && (typeof value !== 'number' || !isFinite(value) || value < 0)) errors.push(error('INVALID_NUMBER', 'Captura un número válido igual o mayor que cero.', field));
+      });
+      if (datos.moneda !== undefined && datos.moneda !== '' && datos.moneda !== 'MXN') errors.push(error('INVALID_CURRENCY', 'La moneda debe ser MXN.', 'moneda'));
       ['linkComercial', 'linkJuridico'].forEach(function (field) {
         if (isText(datos[field]) && !/^https?:\/\/\S+$/i.test(datos[field].trim())) {
           errors.push(error('INVALID_URL', 'El enlace debe ser una URL http o https válida.', field));
@@ -311,7 +316,11 @@ var RegistrationService = (function () {
         operationId: operationId,
         catalogVersion: keyResult.catalogVersion,
         authorizationId: authorizationId || '',
-        expediente: getExpedienteStatus(documents)
+        expediente: getExpedienteStatus(documents),
+        terrenoM2: datos.terrenoM2 === undefined || datos.terrenoM2 === '' ? '' : datos.terrenoM2,
+        construccionM2: datos.construccionM2 === undefined || datos.construccionM2 === '' ? '' : datos.construccionM2,
+        precio: datos.precio === undefined || datos.precio === '' ? '' : datos.precio,
+        moneda: datos.moneda || 'MXN'
       };
       return { property: property, owners: owners, documents: documents };
     }

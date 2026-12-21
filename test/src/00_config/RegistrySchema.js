@@ -26,14 +26,16 @@ var RegistrySchema = (function () {
         'estatus', 'titulo', 'direccion', 'ciudad', 'propietarios',
         'linkComercial', 'linkJuridico', 'folderIds', 'createdAt', 'updatedAt',
         'createdBy', 'updatedBy', 'technicalState', 'baseKey', 'operationId',
-        'catalogVersion', 'authorizationId', 'expediente'
+        'catalogVersion', 'authorizationId', 'expediente',
+        'terrenoM2', 'construccionM2', 'precio', 'moneda'
       ]),
       headers: Object.freeze([
         'ID interno', 'Clave institucional', 'Origen', 'Operación original', 'Tipo', 'Zona',
         'Modalidad comercial vigente', 'Estatus', 'Título', 'Dirección', 'Ciudad', 'Propietarios',
         'Link Comercial', 'Link Jurídico', 'IDs de carpetas', 'Fecha de creación',
         'Fecha de modificación', 'Usuario creador', 'Usuario modificador', 'Estado técnico',
-        'Clave base', 'operationId', 'Versión de catálogo', 'ID de autorización', 'Estado del expediente'
+        'Clave base', 'operationId', 'Versión de catálogo', 'ID de autorización', 'Estado del expediente',
+        'Terreno (m²)', 'Construcción (m²)', 'Precio', 'Moneda'
       ]),
       required: Object.freeze([
         'id', 'key', 'origin', 'operation', 'type', 'zone', 'modalidades',
@@ -141,6 +143,13 @@ var RegistrySchema = (function () {
     if (sheetName === SHEETS.PROPIEDADES &&
         (!Array.isArray(record.modalidades) || record.modalidades.length === 0)) {
       errors.push({ code: 'INVALID_FIELD_TYPE', field: 'modalidades' });
+    }
+    if (sheetName === SHEETS.PROPIEDADES) {
+      ['terrenoM2', 'construccionM2', 'precio'].forEach(function (field) {
+        var value = record[field];
+        if (value !== undefined && value !== null && value !== '' && (typeof value !== 'number' || !isFinite(value) || value < 0)) errors.push({ code: 'INVALID_FIELD_TYPE', field: field });
+      });
+      if (record.moneda !== undefined && record.moneda !== '' && record.moneda !== 'MXN') errors.push({ code: 'INVALID_FIELD_VALUE', field: 'moneda' });
     }
     if (sheetName === SHEETS.PROPIETARIOS &&
         (typeof record.order !== 'number' || !isFinite(record.order) || record.order < 1)) {

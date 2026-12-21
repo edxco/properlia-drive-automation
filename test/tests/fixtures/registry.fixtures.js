@@ -46,6 +46,7 @@ function registrationInput(overrides = {}) {
     titulo: 'Casa ficticia de prueba',
     direccion: 'Calle Ejemplo 123',
     ciudad: 'Ciudad Ficticia',
+    terrenoM2: 164, construccionM2: 176, precio: 3150000, moneda: 'MXN',
     linkComercial: '',
     linkJuridico: '',
     propietarios: [owner()],
@@ -81,6 +82,7 @@ function propertyRecord(key, overrides = {}) {
     operationId: fakeUuid(5000 + seq),
     catalogVersion: '2026.2',
     authorizationId: '',
+    terrenoM2: 164, construccionM2: 176, precio: 3150000, moneda: 'MXN',
     ...overrides
   };
 }

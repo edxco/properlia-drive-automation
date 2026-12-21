@@ -16,6 +16,7 @@ function property(overrides = {}) {
     createdBy: 'registrador@example.com', updatedBy: 'registrador@example.com',
     technicalState: 'REGISTRADA', baseKey: 'KW-LV-CASA-ZAV', operationId: 'operation-uuid',
     catalogVersion: '2026.2', authorizationId: '', expediente: 'Incompleto',
+    terrenoM2: 164, construccionM2: 176, precio: 3150000, moneda: 'MXN',
     ...overrides
   };
 }
@@ -50,6 +51,7 @@ test('define las cuatro pestañas aprobadas y sus encabezados estables', () => {
   ]);
   assert.ok(Schema.headers('Propiedades').includes('operationId'));
   assert.ok(Schema.headers('Propiedades').includes('Estado del expediente'));
+  assert.deepEqual(JSON.parse(JSON.stringify(Schema.headers('Propiedades').slice(-4))), ['Terreno (m²)', 'Construcción (m²)', 'Precio', 'Moneda']);
 });
 
 test('Propiedades convierte modalidades y folderIds ida y vuelta', () => {
@@ -58,6 +60,10 @@ test('Propiedades convierte modalidades y folderIds ida y vuelta', () => {
   const output = Schema.fromRow('Propiedades', row);
   assert.equal(row.length, Schema.headers('Propiedades').length);
   assert.equal(JSON.stringify(output), JSON.stringify(input));
+  assert.equal(output.terrenoM2, 164);
+  assert.equal(output.construccionM2, 176);
+  assert.equal(output.precio, 3150000);
+  assert.equal(output.moneda, 'MXN');
 });
 
 test('Propietarios y Documentos conservan sus campos y el orden numérico', () => {
@@ -95,6 +101,9 @@ test('valida campos obligatorios y tipos antes de convertir una fila', () => {
     code: 'INVALID_REGISTRY_RECORD'
   });
   assert.throws(() => Schema.fromRow('Documentos', ['solo-una-columna']), /INVALID_REGISTRY_ROW_LENGTH/);
+  assert.equal(Schema.validateRecord('Propiedades', property({ precio: -1 })).ok, false);
+  assert.equal(Schema.validateRecord('Propiedades', property({ terrenoM2: '164' })).ok, false);
+  assert.equal(Schema.validateRecord('Propiedades', property({ moneda: 'USD' })).ok, false);
 });
 
 test('rechaza nombres de pestaña desconocidos y JSON corrupto', () => {

@@ -116,6 +116,7 @@ function property(overrides = {}) {
     folderIds: '', createdAt: '2026-12-10T10:00:00.000Z', updatedAt: '2026-12-10T10:00:00.000Z',
     createdBy: F.USERS.registrador, updatedBy: F.USERS.registrador, technicalState: 'REGISTRADA',
     baseKey: F.BASE, operationId: F.fakeUuid(501), catalogVersion: '2026.2', authorizationId: '', expediente: 'Incompleto',
+    terrenoM2: 164, construccionM2: 176, precio: 3150000, moneda: 'MXN',
     ...overrides
   };
 }
@@ -173,6 +174,10 @@ test('insertWithAudit agrega las cuatro pestañas en una sola llamada batchUpdat
   assert.equal(s.tabs.Auditoria.length, 2);
   assert.equal(s.tabs.Propietarios[1][2], 1);
   assert.equal(s.tabs.Propiedades[1][1], p.key);
+  assert.equal(s.tabs.Propiedades[1][25], 164);
+  assert.equal(s.tabs.Propiedades[1][26], 176);
+  assert.equal(s.tabs.Propiedades[1][27], 3150000);
+  assert.equal(s.tabs.Propiedades[1][28], 'MXN');
 });
 
 test('un fallo de batchUpdate no deja filas parciales en ninguna pestaña', () => {

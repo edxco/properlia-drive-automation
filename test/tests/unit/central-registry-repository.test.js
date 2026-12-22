@@ -156,6 +156,23 @@ test('busca por ID y operationId y lista claves', () => {
   assert.deepEqual(Array.from(s.repository.listKeys()), [p.key]);
 });
 
+test('lista propietarios y documentos por propiedad con compatibilidad histórica de ownerId', () => {
+  const p = property();
+  const o = owner({ propertyId: p.id });
+  const s = setup({
+    Propiedades: [p],
+    Propietarios: [o, owner({ id: F.fakeUuid(202), propertyId: F.fakeUuid(999) })],
+    Documentos: [
+      document({ ownerId: o.id, propertyId: p.id, scope: 'PROPIETARIO' }),
+      document({ id: F.fakeUuid(302), ownerId: o.id, propertyId: '', scope: '' }),
+      document({ id: F.fakeUuid(303), ownerId: '', propertyId: p.id, scope: 'PROPIEDAD' }),
+      document({ id: F.fakeUuid(304), ownerId: '', propertyId: F.fakeUuid(999), scope: 'PROPIEDAD' })
+    ]
+  });
+  assert.equal(s.repository.listOwners(p.id).length, 1);
+  assert.equal(s.repository.listDocuments(p.id).length, 3);
+});
+
 test('insertWithAudit agrega las cuatro pestañas en una sola llamada batchUpdate', () => {
   const s = setup();
   const p = property({ key: `${F.BASE}-02`, authorizationId: 'auth-1' });
@@ -266,7 +283,7 @@ test('RegistrationService opera con CentralRegistryRepository sin cambiar su con
   assert.equal(s.calls.batches[0].requests.length, 4);
   assert.equal(s.tabs.Propiedades.length, 2);
   assert.equal(s.tabs.Propietarios.length, 2);
-  assert.equal(s.tabs.Documentos.length, 4); // Encabezado + tres documentos requeridos.
+  assert.equal(s.tabs.Documentos.length, 9); // Encabezado + tres de propietario + cinco de propiedad.
   assert.equal(s.tabs.Auditoria.length, 2);
 
   const replay = service.submitRegistration({ operationId, datos: F.registrationInput() });

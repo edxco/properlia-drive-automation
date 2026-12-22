@@ -20,6 +20,7 @@ var RegistrationService = (function () {
   var CIVIL_STATUSES = ['Soltero(a)', 'Casado(a)', 'Divorciado(a)', 'Viudo(a)', 'Unión libre'];
   var IDENTIFICATION_TYPES = ['INE', 'Pasaporte', 'Cédula profesional', 'Otra'];
   var REQUIRED_DOCUMENTS = ['Identificación oficial', 'Comprobante de domicilio', 'CURP'];
+  var REQUIRED_PROPERTY_DOCUMENTS = ['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'];
   var OPTIONAL_DOCUMENTS = ['Acta de nacimiento', 'Constancia de situación fiscal'];
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -244,36 +245,43 @@ var RegistrationService = (function () {
       return result.slice(0, 300);
     }
 
-    function buildDocuments(owner, ownerId) {
+    function buildDocuments(owner, ownerId, propertyId) {
       var documents = [];
       REQUIRED_DOCUMENTS.forEach(function (type) {
         documents.push({
-          id: newId(), ownerId: ownerId, tipo: type, etiqueta: '',
+          id: newId(), ownerId: ownerId, propertyId: propertyId, scope: 'PROPIETARIO', tipo: type, etiqueta: '',
           detalle: type === 'Identificación oficial' ? (owner.identificacionTipo || '') : '',
           estado: 'Pendiente', archivo: ''
         });
       });
       if (['casado(a)', 'viudo(a)'].indexOf(normalize(owner.estadoCivil)) !== -1) {
-        documents.push({ id: newId(), ownerId: ownerId, tipo: 'Acta de matrimonio', etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '' });
+        documents.push({ id: newId(), ownerId: ownerId, propertyId: propertyId, scope: 'PROPIETARIO', tipo: 'Acta de matrimonio', etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '' });
       }
       (owner.documentosOpcionales || []).forEach(function (doc) {
         var type = isObject(doc) ? doc.tipo : doc;
         if (documents.every(function (item) { return item.tipo !== type; })) {
-          documents.push({ id: newId(), ownerId: ownerId, tipo: type, etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '' });
+          documents.push({ id: newId(), ownerId: ownerId, propertyId: propertyId, scope: 'PROPIETARIO', tipo: type, etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '' });
         }
       });
       (owner.documentosAdicionales || []).forEach(function (doc) {
         var label = isObject(doc) ? doc.etiqueta : doc;
-        documents.push({ id: newId(), ownerId: ownerId, tipo: 'Documento adicional', etiqueta: String(label).trim(), detalle: '', estado: 'Pendiente', archivo: '' });
+        documents.push({ id: newId(), ownerId: ownerId, propertyId: propertyId, scope: 'PROPIETARIO', tipo: 'Documento adicional', etiqueta: String(label).trim(), detalle: '', estado: 'Pendiente', archivo: '' });
       });
       return documents;
     }
 
-    function getExpedienteStatus(documents) {
-      var required = documents.filter(function (doc) {
-        return REQUIRED_DOCUMENTS.indexOf(doc.tipo) !== -1 || doc.tipo === 'Acta de matrimonio';
+    function getExpedienteStatus() {
+      // Registro no consulta estructura ni accesibilidad Drive: solo el ciclo documental puede concluirlo.
+      return 'Incompleto';
+    }
+
+    function buildPropertyDocuments(propertyId) {
+      return REQUIRED_PROPERTY_DOCUMENTS.map(function (type) {
+        return {
+          id: newId(), ownerId: '', propertyId: propertyId, scope: 'PROPIEDAD',
+          tipo: type, etiqueta: '', detalle: '', estado: 'Pendiente', archivo: ''
+        };
       });
-      return required.length && required.every(function (doc) { return doc.estado === 'Recibido'; }) ? 'Completo' : 'Incompleto';
     }
 
     function buildRecords(datos, keyResult, finalKey, operationId, email, authorizationId) {
@@ -288,8 +296,9 @@ var RegistrationService = (function () {
           nombreCompleto: input.nombreCompleto.trim(), telefono: input.telefono.trim(),
           correo: input.correo.trim(), estadoCivil: CIVIL_STATUSES.filter(function (v) { return normalize(v) === normalize(input.estadoCivil); })[0]
         });
-        documents = documents.concat(buildDocuments(input, ownerId));
+        documents = documents.concat(buildDocuments(input, ownerId, propertyId));
       });
+      documents = documents.concat(buildPropertyDocuments(propertyId));
       var components = keyResult.components;
       var property = {
         id: propertyId,

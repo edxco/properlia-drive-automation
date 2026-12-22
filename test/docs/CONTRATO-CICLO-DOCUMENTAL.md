@@ -1,6 +1,6 @@
-# Contratos del ciclo documental (PR #4A)
+# Contratos del ciclo documental (PR #4A / PR #4B)
 
-Esta entrega define contratos puros. No crea ni inspecciona archivos Drive y no contiene un servicio real de carpetas.
+Esta documentación cubre contratos y orquestación del ciclo documental. Las pruebas usan adaptadores en memoria; no se han ejecutado operaciones remotas de Drive o Sheets.
 
 ## Catálogo de documentos
 
@@ -14,9 +14,19 @@ Catálogo aprobado para `PROPIEDAD`, representado por `RegistrySchema.PROPERTY_D
 
 - Obligatorios: `Contrato de servicio`, `Predial`, `Recibo de luz`, `Escrituras` y `Plano`.
 - Opcionales: `Agua de no adeudo`, `Alineamiento y número oficial` y `Factura complemento`.
-- La factura complemento aplica para propiedades escrituradas después de 2014. Se conserva como opcional en el catálogo; el criterio de aplicabilidad indica cuándo puede corresponder y no la convierte en requisito universal.
+- `Factura complemento` es opcional sin condición por fecha de escrituración.
 
-El catálogo no cambia por sí mismo la generación de filas ni evalúa el expediente: eso corresponde a una fase posterior del servicio documental.
+El alta crea filas pendientes para los documentos obligatorios de propietario y propiedad. Los opcionales no se crean como requisitos y no bloquean el expediente.
+
+## Servicio de estructura y estado
+
+`DocumentLifecycleService` es un orquestador con adaptadores inyectados. No llama globales de Drive/Sheets directamente. `DriveRepository.ensureFolder` busca por nombre y padre; solo reutiliza una coincidencia con etiquetas exactas de entorno, propiedad y rol. Una carpeta sin etiquetas compatibles o más de una coincidencia produce error explícito en lugar de crear otra carpeta o elegir arbitrariamente. Los reintentos reutilizan esos identificadores. El servicio persiste `folderIds` v1 por etapas, para que una falla parcial se pueda reanudar, y actualiza `Link Jurídico` y `Link Comercial` con las URLs de Jurídico e Información General.
+
+`ensure` prepara la carpeta de propiedad, `JURIDICO` e `INFORMACION_GENERAL`. `ensureOptionalFolder` solo admite `FOTOGRAFIAS`, `VIDEOS` y `DESCRIPCION` y las crea al solicitarlas. Ambos requieren registrador autorizado, `operationId` UUID y bloqueo de script. La carpeta raíz autorizada se inyecta; el orquestador no elige un destino.
+
+El alta inicial siempre deja `expediente=Incompleto`. `expedienteStatus` solo devuelve `Completo` si hay al menos un propietario, la estructura base existe y es accesible, y todos los documentos obligatorios aplicables tienen estado Recibido, `verified=true`, `driveFileId` y acceso comprobable. Los documentos opcionales nunca bloquean Completo. Las referencias históricas en `archivo` se preservan pero no sirven por sí solas como evidencia de acceso; deben resolverse y verificarse antes de migrar a `driveFileId`.
+
+La fábrica `DocumentLifecycleFactory` valida identidad y recursos TEST antes de ensamblar los adaptadores. Se exponen endpoints protegidos para preparar estructura, crear una subcarpeta opcional y recalcular el estado; la UI aún no los invoca. Las pruebas usan dobles y no se ejecutaron operaciones externas. La conexión al flujo de UI queda para una etapa posterior.
 
 ## `folderIds` v1
 
@@ -61,7 +71,6 @@ La obligatoriedad documental y la existencia de subcarpetas son decisiones disti
 
 ## Pendientes antes del servicio
 
-1. Definir cómo determinar la fecha de escrituración para la aplicabilidad de Factura complemento y qué ocurre si es desconocida.
-2. Inventariar los formatos reales de `archivo` en filas históricas TEST; cualquier lector debe conservar el valor original, validarlo antes de resolverlo y comprobar acceso antes de tratarlo como archivo utilizable.
-3. Definir evidencias y estados intermedios de una operación parcial (`INICIANDO`, `REPARACION`, etc.) sin confundirlos con `expediente`.
-4. Aprobar migración aditiva de encabezados TEST antes de que el código extendido se sincronice.
+1. Inventariar los formatos reales de `archivo` en filas históricas TEST; cualquier lector debe conservar el valor original, validarlo antes de resolverlo y comprobar acceso antes de tratarlo como archivo utilizable.
+2. Definir evidencias y estados intermedios de una operación parcial (`INICIANDO`, `REPARACION`, etc.) sin confundirlos con `expediente`.
+3. Aprobar migración aditiva de encabezados TEST antes de que el código extendido se sincronice.

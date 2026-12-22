@@ -235,6 +235,21 @@ var CentralRegistryRepository = (function () {
         var matches = findProperty_(function (property) { return property.operationId === operationId; });
         return matches.length ? matches[0] : null;
       },
+      listOwners: function (propertyId) {
+        if (!propertyId) return [];
+        return readTab_('Propietarios').map(function (item) { return item.record; }).filter(function (owner) {
+          return owner.propertyId === propertyId;
+        });
+      },
+      listDocuments: function (propertyId) {
+        if (!propertyId) return [];
+        var ownerIds = readTab_('Propietarios').map(function (item) { return item.record; }).filter(function (owner) {
+          return owner.propertyId === propertyId;
+        }).map(function (owner) { return owner.id; });
+        return readTab_('Documentos').map(function (item) { return item.record; }).filter(function (document) {
+          return document.propertyId === propertyId || ownerIds.indexOf(document.ownerId) !== -1;
+        });
+      },
       listKeys: function () {
         return findProperty_(function () { return true; }).map(function (property) { return property.key; });
       },

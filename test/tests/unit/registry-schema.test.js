@@ -144,6 +144,21 @@ test('acepta documentos históricos de propietario sin scope y conserva archivo'
   assert.equal(decoded.archivo, 'legacy-file-ref');
 });
 
+test('expone el catálogo aprobado de documentos de propiedad sin mutarlo', () => {
+  assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.required), [
+    'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
+  ]);
+  assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.optional), [
+    'Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento'
+  ]);
+  assert.equal(
+    Schema.PROPERTY_DOCUMENT_CATALOG.applicability['Factura complemento'],
+    'Aplica para propiedades escrituradas después de 2014.'
+  );
+  assert.ok(Object.isFrozen(Schema.PROPERTY_DOCUMENT_CATALOG));
+  assert.ok(Object.isFrozen(Schema.PROPERTY_DOCUMENT_CATALOG.required));
+});
+
 test('valida ámbito propietario/propiedad y evita asociación ambigua', () => {
   const base = { id: F.fakeUuid(9001), tipo: 'Ficha', etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '' };
   assert.equal(Schema.validateRecord('Documentos', { ...base, scope: 'PROPIETARIO', ownerId: F.fakeUuid(9002) }).ok, true);

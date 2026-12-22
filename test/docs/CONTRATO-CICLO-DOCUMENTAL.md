@@ -2,15 +2,21 @@
 
 Esta entrega define contratos puros. No crea ni inspecciona archivos Drive y no contiene un servicio real de carpetas.
 
-## Catálogo obligatorio vigente
+## Catálogo de documentos
 
-El catálogo real está en `RegistrationService.buildDocuments`:
+El catálogo de propietario mantiene los requisitos existentes en `RegistrationService.buildDocuments`:
 
-- Para cada propietario: `Identificación oficial`, `Comprobante de domicilio` y `CURP`.
+- Obligatorios: `Identificación oficial`, `Comprobante de domicilio` y `CURP`.
 - Condicional: `Acta de matrimonio` para estado civil Casado(a) o Viudo(a).
-- Opcionales existentes: `Acta de nacimiento` y `Constancia de situación fiscal`.
+- Opcionales: `Acta de nacimiento` y `Constancia de situación fiscal`.
 
-No hay documentos obligatorios de propiedad definidos en el código o fixtures actuales. La categoría `PROPIEDAD` permite modelarlos después de que el catálogo institucional sea aprobado; PR #4A no agrega tipos ni requisitos nuevos.
+Catálogo aprobado para `PROPIEDAD`, representado por `RegistrySchema.PROPERTY_DOCUMENT_CATALOG`:
+
+- Obligatorios: `Contrato de servicio`, `Predial`, `Recibo de luz`, `Escrituras` y `Plano`.
+- Opcionales: `Agua de no adeudo`, `Alineamiento y número oficial` y `Factura complemento`.
+- La factura complemento aplica para propiedades escrituradas después de 2014. Se conserva como opcional en el catálogo; el criterio de aplicabilidad indica cuándo puede corresponder y no la convierte en requisito universal.
+
+El catálogo no cambia por sí mismo la generación de filas ni evalúa el expediente: eso corresponde a una fase posterior del servicio documental.
 
 ## `folderIds` v1
 
@@ -30,7 +36,9 @@ Contrato para nuevas asociaciones:
 }
 ```
 
-Los roles anteriores corresponden a la estructura funcional aprobada. La posición actual de `folderIds` en Propiedades no cambia. Valores históricos vacíos o mapas JSON sin versión se aceptan para lectura; el escritor futuro debe emitir v1. Las reglas exactas de obligatoriedad de cada subcarpeta durante una transición requieren revisión funcional.
+Los roles anteriores corresponden a la estructura funcional aprobada. La posición actual de `folderIds` en Propiedades no cambia. Valores históricos vacíos o mapas JSON sin versión se aceptan para lectura; el escritor futuro debe emitir v1.
+
+La obligatoriedad documental y la existencia de subcarpetas son decisiones distintas. Los documentos opcionales no deben bloquear `Completo`. La política aprobada para esta fase es crear `FOTOGRAFIAS`, `VIDEOS` y `DESCRIPCION` bajo demanda cuando se aporte contenido; `JURIDICO` e `INFORMACION_GENERAL` forman la estructura base. Una subcarpeta vacía no se vuelve un requisito implícito ni su mera existencia cuenta como contenido o evidencia documental.
 
 ## Documento
 
@@ -39,7 +47,7 @@ Los roles anteriores corresponden a la estructura funcional aprobada. La posici�
 - `scope`: `PROPIETARIO` o `PROPIEDAD`. En filas históricas sin scope se interpreta como `PROPIETARIO`.
 - `ownerId`: conserva su columna y significado; es requerido en scope PROPIETARIO y vacío en PROPIEDAD.
 - `propertyId`: relación con Propiedades para ambos ámbitos en nuevas operaciones.
-- `archivo`: se conserva como referencia legada (URL o contenido previo según la fila). No se reemplaza ni se migra automáticamente. `driveFileId` será el identificador canónico nuevo; un servicio futuro documentará la conversión/lectura de legacy.
+- `archivo`: se conserva exactamente como referencia legada (puede ser URL, ID u otro contenido histórico; el esquema no permite inferir su formato). No se reemplaza ni se migra automáticamente. `driveFileId` será el identificador canónico para nuevas filas. Un lector compatible debe preservar el valor original, tratarlo como no verificado y, si necesita resolverlo, validar su formato y accesibilidad en TEST antes de usarlo. Una URL válida puede mostrarse como enlace sin afirmar que el archivo sigue accesible; un valor ambiguo no se debe convertir a ID ni sobrescribir. La migración, si se aprueba, será aditiva y conservará el valor original para recuperación.
 - `verified`, `receivedAt`, `receivedBy`: evidencia de recepción verificada; la validación del esquema no puede comprobar accesibilidad real de Drive.
 - Un documento `Recibido` requiere referencia de archivo y `verified=true` en el contrato nuevo.
 
@@ -53,8 +61,7 @@ Los roles anteriores corresponden a la estructura funcional aprobada. La posici�
 
 ## Pendientes antes del servicio
 
-1. Confirmar si cada carpeta de la estructura aprobada siempre es obligatoria o si Fotografías/Videos/Descripción pueden quedar vacías.
-2. Definir documentos obligatorios de PROPIEDAD; hoy no hay ninguno especificado.
-3. Acordar normalización de `archivo` histórico (URL vs ID) y estrategia de lectura.
-4. Definir evidencias y estados intermedios de una operación parcial (`INICIANDO`, `REPARACION`, etc.) sin confundirlos con `expediente`.
-5. Aprobar migración aditiva de encabezados TEST antes de que el código extendido se sincronice.
+1. Definir cómo determinar la fecha de escrituración para la aplicabilidad de Factura complemento y qué ocurre si es desconocida.
+2. Inventariar los formatos reales de `archivo` en filas históricas TEST; cualquier lector debe conservar el valor original, validarlo antes de resolverlo y comprobar acceso antes de tratarlo como archivo utilizable.
+3. Definir evidencias y estados intermedios de una operación parcial (`INICIANDO`, `REPARACION`, etc.) sin confundirlos con `expediente`.
+4. Aprobar migración aditiva de encabezados TEST antes de que el código extendido se sincronice.

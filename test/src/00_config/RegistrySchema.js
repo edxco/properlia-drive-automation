@@ -13,6 +13,18 @@
  */
 var RegistrySchema = (function () {
   var DOCUMENT_SCOPES = Object.freeze({ OWNER: 'PROPIETARIO', PROPERTY: 'PROPIEDAD' });
+  var PROPERTY_DOCUMENT_CATALOG = Object.freeze({
+    required: Object.freeze([
+      'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
+    ]),
+    optional: Object.freeze([
+      'Agua de no adeudo', 'Alineamiento y número oficial',
+      'Factura complemento'
+    ]),
+    applicability: Object.freeze({
+      'Factura complemento': 'Aplica para propiedades escrituradas después de 2014.'
+    })
+  });
   var FOLDER_IDS_VERSION = 1;
   var SHEETS = Object.freeze({
     PROPIEDADES: 'Propiedades',
@@ -276,6 +288,7 @@ var RegistrySchema = (function () {
   return Object.freeze({
     SHEETS: SHEETS,
     DOCUMENT_SCOPES: DOCUMENT_SCOPES,
+    PROPERTY_DOCUMENT_CATALOG: PROPERTY_DOCUMENT_CATALOG,
     FOLDER_IDS_VERSION: FOLDER_IDS_VERSION,
     sheetNames: sheetNames,
     headers: headers,

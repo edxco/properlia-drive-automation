@@ -60,3 +60,16 @@ test('el cliente de la preparación documental conserva sintaxis válida', () =>
   assert.ok(script);
   assert.doesNotThrow(() => new vm.Script(script[1], { filename: 'Client.html' }));
 });
+
+test('el formulario oculta los enlaces generados y define formatos de teléfono y precio', () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../../src/06_ui/Index.html'), 'utf8');
+  const client = fs.readFileSync(path.resolve(__dirname, '../../src/06_ui/Client.html'), 'utf8');
+  assert.doesNotMatch(html, /name="linkComercial"|name="linkJuridico"/);
+  assert.match(html, /name="precio" type="text"[^>]*pattern=/);
+  assert.match(client, /pattern: '\[0-9\]\{10\}', maxlength: '10', inputmode: 'numeric'/);
+  assert.match(client, /toLocaleString\('en-US', \{ minimumFractionDigits: 2, maximumFractionDigits: 2 \}\)/);
+  assert.doesNotMatch(client, /form\.elements\.linkComercial|form\.elements\.linkJuridico/);
+  assert.match(html, /id="first-registration-documents"/);
+  assert.match(client, /Datos generales de la propiedad · Comercial/);
+  assert.match(client, /renderOwnerDocumentUploads\(result, property\)/);
+});

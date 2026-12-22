@@ -87,18 +87,11 @@
             <input name="construccionM2" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 176">
           </label>
           <label>Precio
-            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 3150000">
+            <input name="precio" type="text" inputmode="decimal" pattern="(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{0,2})?" placeholder="Ej. 3,150,000.00" autocomplete="off">
+            <small>Usa comas para miles y punto para decimales; se muestran dos decimales.</small>
           </label>
           <label>Moneda
             <select name="moneda"><option value="MXN" selected>MXN — Peso mexicano</option></select>
-          </label>
-        </div>
-        <div class="grid">
-          <label>Enlace comercial (opcional)
-            <input name="linkComercial" type="url" placeholder="https://…">
-          </label>
-          <label>Enlace jurídico (opcional)
-            <input name="linkJuridico" type="url" placeholder="https://…">
           </label>
         </div>
       </fieldset>
@@ -117,6 +110,12 @@
       <div id="registration-result" class="result muted" aria-live="polite">Aún no se ha realizado la vista previa.</div>
       <div id="duplicate-authorization" hidden></div>
     </form>
+  </section>
+
+  <section class="card" id="first-registration-documents" hidden>
+    <h2>Paso 2 de 2 · Carga de documentos</h2>
+    <p class="muted">La propiedad ya se registró en TEST. Completa aquí la documentación; el expediente permanecerá Incompleto hasta que los documentos requeridos se verifiquen.</p>
+    <div id="first-registration-documents-result" class="result muted" aria-live="polite">Preparando la estructura documental…</div>
   </section>
 
   <section class="card" id="document-lookup-card">

@@ -160,6 +160,7 @@ test('expone el catálogo aprobado de documentos de propiedad sin mutarlo', () =
   assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.required), [
     'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
   ]);
+  assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.commercialRequired), ['Datos generales de la propiedad']);
   assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.optional), [
     'Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento'
   ]);

@@ -429,7 +429,7 @@ Un propietario es obligatorio y se pueden agregar varios. Se proponen dos pesta�
 | ID interno de la propiedad | Texto (UUID) | Sí | Liga con Propiedades |
 | Orden | Número | Sí | 1 = propietario principal |
 | Nombre completo | Texto | Sí |  |
-| Teléfono | Texto | Sí | Se valida el formato (propuesta: 10 dígitos, con +52 opcional) |
+| Teléfono | Texto | Sí | Diez dígitos exactos, sin separadores ni prefijo; el formulario limita la entrada a diez dígitos |
 | Correo electrónico | Texto | Sí | Se valida el formato |
 | Estado civil | Lista: Soltero(a), Casado(a), Divorciado(a), Viudo(a), Unión libre | Sí |  |
 

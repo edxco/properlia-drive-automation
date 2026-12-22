@@ -298,7 +298,7 @@ test('RegistrationService opera con CentralRegistryRepository sin cambiar su con
   assert.equal(s.calls.batches[0].requests.length, 4);
   assert.equal(s.tabs.Propiedades.length, 2);
   assert.equal(s.tabs.Propietarios.length, 2);
-  assert.equal(s.tabs.Documentos.length, 9); // Encabezado + tres de propietario + cinco de propiedad.
+  assert.equal(s.tabs.Documentos.length, 10); // Encabezado + tres de propietario + seis de propiedad/comercial.
   assert.equal(s.tabs.Auditoria.length, 2);
 
   const replay = service.submitRegistration({ operationId, datos: F.registrationInput() });

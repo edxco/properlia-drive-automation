@@ -62,7 +62,7 @@ function api_findPropertyForDocuments(key) {
   });
 }
 
-/** Recibe un documento obligatorio de propiedad en la carpeta Jurídico de TEST. */
+/** Recibe documentos de propietario y propiedad en su carpeta de TEST asignada. */
 function api_receivePropertyDocument(form) {
   return safe_(function () {
     Identity.assertCanRegister();

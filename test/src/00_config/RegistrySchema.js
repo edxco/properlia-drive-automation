@@ -17,6 +17,7 @@ var RegistrySchema = (function () {
     required: Object.freeze([
       'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
     ]),
+    commercialRequired: Object.freeze(['Datos generales de la propiedad']),
     optional: Object.freeze([
       'Agua de no adeudo', 'Alineamiento y número oficial',
       'Factura complemento'

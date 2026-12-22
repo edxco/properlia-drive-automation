@@ -138,6 +138,8 @@ test('la búsqueda devuelve los folderIds versionados para reabrir la carga docu
   s.service.ensure(PID, OP);
   const result = s.service.findPropertyByKey('PR-LV-CASA-CHL');
   assert.deepEqual(result.property.folderIds, s.property.folderIds);
+  assert.equal(result.property.propietarios[0].id, OID);
+  assert.equal(result.property.propietarios[0].label, 'Propietario 1');
 });
 
 test('recibe el documento de propiedad en Jurídico y lo deja En revisión sin verificarlo', () => {
@@ -162,6 +164,32 @@ test('recibe el documento de propiedad en Jurídico y lo deja En revisión sin v
   assert.equal(retry.reused, true);
   assert.equal(s.files.size, 1);
   assert.equal(s.auditEvents.length, 1);
+});
+
+test('guarda Datos generales de la propiedad en Comercial/Información General', () => {
+  const doc = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ownerId: '', propertyId: PID,
+    scope: 'PROPIEDAD', tipo: 'Datos generales de la propiedad', estado: 'Pendiente', archivo: '', driveFileId: '', verified: false };
+  const s = setup({ documents: [doc], folderIds: { version: 1, rootId: 'root-folder-id',
+    folders: { JURIDICO: 'juridico-folder-id', INFORMACION_GENERAL: 'commercial-folder-id' } },
+    accessibleFiles: ['juridico-folder-id', 'commercial-folder-id'] });
+  const blob = { getName: () => 'ficha.pdf', getContentType: () => 'application/pdf', getBytes: () => [1, 2, 3] };
+  const result = s.service.receivePropertyDocument({ propertyId: PID, tipo: doc.tipo, operationId: OP, file: blob });
+  assert.equal(result.status, 'RECEIVED');
+  assert.equal(Array.from(s.files.keys())[0], `${PID}:${doc.id}:commercial-folder-id:${OP}`);
+});
+
+test('recibe documentos de propietario en Jurídico ligados al ownerId', () => {
+  const doc = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', ownerId: OID, propertyId: PID,
+    scope: 'PROPIETARIO', tipo: 'CURP', estado: 'Pendiente', archivo: '', driveFileId: '', verified: false };
+  const s = setup({ documents: [doc], folderIds: { version: 1, rootId: 'root-folder-id', folders: { JURIDICO: 'juridico-folder-id' } },
+    accessibleFiles: ['juridico-folder-id'] });
+  const blob = { getName: () => 'curp.pdf', getContentType: () => 'application/pdf', getBytes: () => [1, 2, 3] };
+  const result = s.service.receivePropertyDocument({ propertyId: PID, ownerId: OID, scope: 'PROPIETARIO',
+    tipo: 'CURP', operationId: OP, file: blob });
+  assert.equal(result.status, 'RECEIVED');
+  assert.equal(doc.estado, 'En revisión');
+  assert.equal(doc.ownerId, OID);
+  assert.equal(Array.from(s.files.keys())[0], `${PID}:${doc.id}:juridico-folder-id:${OP}`);
 });
 
 test('crea una sola fila documental para propiedades históricas cuando falta el tipo seleccionado', () => {
@@ -269,7 +297,7 @@ test('expediente queda Incompleto sin estructura/documentos verificados accesibl
 test('Completo requiere carpetas base y todos los documentos obligatorios recibidos, verificados y accesibles', () => {
   const docs = [
     'Identificación oficial', 'Comprobante de domicilio', 'CURP',
-    'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
+    'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano', 'Datos generales de la propiedad'
   ].map((tipo, index) => ({
     id: `doc-${index}`, ownerId: index < 3 ? OID : '', propertyId: PID,
     scope: index < 3 ? 'PROPIETARIO' : 'PROPIEDAD', tipo, estado: 'Recibido',
@@ -279,14 +307,14 @@ test('Completo requiere carpetas base y todos los documentos obligatorios recibi
   s.service.ensure(PID, OP);
   const result = s.service.expedienteStatus(PID);
   assert.equal(result.expediente, 'Completo');
-  assert.equal(result.requiredCount, 8);
-  assert.equal(result.receivedCount, 8);
+  assert.equal(result.requiredCount, 9);
+  assert.equal(result.receivedCount, 9);
 });
 
 test('documento opcional no es requisito y un archivo histórico sin driveFileId no se considera verificado', () => {
   const docs = [
     'Identificación oficial', 'Comprobante de domicilio', 'CURP',
-    'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
+    'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano', 'Datos generales de la propiedad'
   ].map((tipo, index) => ({
     id: `doc-${index}`, ownerId: index < 3 ? OID : '', propertyId: PID,
     scope: index < 3 ? 'PROPIETARIO' : 'PROPIEDAD', tipo, estado: 'Recibido',
@@ -298,7 +326,7 @@ test('documento opcional no es requisito y un archivo histórico sin driveFileId
   s.service.ensureOptionalFolder(PID, 'VIDEOS', OP);
   const result = s.service.expedienteStatus(PID);
   assert.equal(result.expediente, 'Incompleto');
-  assert.equal(result.receivedCount, 7);
+  assert.equal(result.receivedCount, 8);
   assert.equal(result.optionalPropertyDocuments.includes('Factura complemento'), true);
 });
 

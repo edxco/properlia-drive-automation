@@ -11,7 +11,8 @@ var DocumentLifecycleService = (function () {
     FOTOGRAFIAS: 'Fotografías', VIDEOS: 'Videos', DESCRIPCION: 'Descripción'
   });
   var OWNER_REQUIRED = Object.freeze(['Identificación oficial', 'Comprobante de domicilio', 'CURP']);
-  var PROPERTY_REQUIRED = Object.freeze(['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano']);
+  var OWNER_OPTIONAL = Object.freeze(['Acta de nacimiento', 'Constancia de situación fiscal']);
+  var PROPERTY_REQUIRED = Object.freeze(['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano', 'Datos generales de la propiedad']);
   var OPTIONAL_PROPERTY = Object.freeze(['Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento']);
   var PROPERTY_DOCUMENT_TYPES = PROPERTY_REQUIRED.concat(OPTIONAL_PROPERTY);
   var MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
@@ -100,7 +101,8 @@ var DocumentLifecycleService = (function () {
       if (typeof folderIds === 'string' && folderIds) {
         try { folderIds = JSON.parse(folderIds); } catch (e) { folderIds = {}; }
       }
-      var documentSummary = (properties.listDocuments(property.id) || []).filter(function (document) {
+      var allDocuments = properties.listDocuments(property.id) || [];
+      var documentSummary = allDocuments.filter(function (document) {
         return (document.scope || 'PROPIETARIO') === 'PROPIEDAD' && document.propertyId === property.id &&
           PROPERTY_DOCUMENT_TYPES.indexOf(document.tipo) !== -1;
       }).map(function (document) {
@@ -109,22 +111,37 @@ var DocumentLifecycleService = (function () {
           verified: document.verified === true, driveFileId: document.driveFileId || '',
           detalle: document.detalle || '', url: accessible ? drive.getFileUrl(document.driveFileId) : '' };
       });
+      var owners = (properties.listOwners(property.id) || []).map(function (owner, index) {
+        return { id: owner.id, label: 'Propietario ' + (index + 1), documentos: allDocuments.filter(function (document) {
+          return (document.scope || 'PROPIETARIO') === 'PROPIETARIO' && document.ownerId === owner.id;
+        }).map(function (document) {
+          var accessible = document.driveFileId && drive.isAccessible(document.driveFileId);
+          return { id: document.id, tipo: document.tipo, estado: document.estado || 'Pendiente',
+            verified: document.verified === true, driveFileId: document.driveFileId || '',
+            detalle: document.detalle || '', url: accessible ? drive.getFileUrl(document.driveFileId) : '' };
+        }) };
+      });
       return { found: true, property: {
         id: property.id, key: property.key, titulo: property.titulo || '', expediente: property.expediente || 'Incompleto',
         folderIds: folderIds && folderIds.version === 1 ? clone(folderIds) : null,
-        documentos: documentSummary
+        documentos: documentSummary, propietarios: owners
       } };
     }
     function receivePropertyDocument(form) {
       var email = authorize();
       if (!form || typeof form !== 'object' || Array.isArray(form)) throw fail('INVALID_DOCUMENT_UPLOAD');
       var propertyId = String(form.propertyId || '');
+      var scope = String(form.scope || 'PROPIEDAD');
+      if (scope !== 'PROPIETARIO' && scope !== 'PROPIEDAD') throw fail('INVALID_DOCUMENT_SCOPE');
+      var ownerId = scope === 'PROPIETARIO' ? String(form.ownerId || '') : '';
       var tipo = String(form.tipo || '');
       var operationId = String(form.operationId || '');
       var blob = form.file;
       if (!propertyId || !/^[A-Za-z0-9_-]{10,}$/.test(propertyId)) throw fail('INVALID_IDENTIFIER');
       if (!validOperationId(operationId)) throw fail('INVALID_OPERATION_ID');
-      if (PROPERTY_DOCUMENT_TYPES.indexOf(tipo) === -1) throw fail('PROPERTY_DOCUMENT_TYPE_INVALID');
+      if (scope === 'PROPIEDAD' && PROPERTY_DOCUMENT_TYPES.indexOf(tipo) === -1) throw fail('PROPERTY_DOCUMENT_TYPE_INVALID');
+      if (scope === 'PROPIETARIO' && OWNER_REQUIRED.concat(['Acta de matrimonio']).concat(OWNER_OPTIONAL).indexOf(tipo) === -1) throw fail('OWNER_DOCUMENT_TYPE_INVALID');
+      if (scope === 'PROPIETARIO' && !/^[A-Za-z0-9_-]{10,}$/.test(ownerId)) throw fail('INVALID_IDENTIFIER');
       if (!blob || typeof blob.getBytes !== 'function' || typeof blob.getName !== 'function' ||
           typeof blob.getContentType !== 'function') throw fail('DOCUMENT_FILE_REQUIRED');
       var mimeType = String(blob.getContentType() || '').toLowerCase();
@@ -138,25 +155,29 @@ var DocumentLifecycleService = (function () {
       return lock.withLock(15000, function () {
         var property = properties.findById(propertyId);
         if (!property) throw fail('PROPERTY_NOT_FOUND');
+        var owners = properties.listOwners(propertyId) || [];
+        if (scope === 'PROPIETARIO' && !owners.some(function (owner) { return owner.id === ownerId; })) throw fail('OWNER_NOT_FOUND');
         var folderIds = property.folderIds || {};
         if (typeof folderIds === 'string' && folderIds) {
           try { folderIds = JSON.parse(folderIds); } catch (e) { folderIds = {}; }
         }
-        var juridicoId = folderIds && folderIds.version === 1 && folderIds.folders
-          ? folderIds.folders.JURIDICO : '';
-        if (!juridicoId || !drive.isAccessible(juridicoId)) throw fail('PROPERTY_STRUCTURE_NOT_READY');
+        var folders = folderIds && folderIds.version === 1 && folderIds.folders ? folderIds.folders : {};
+        var destinationId = scope === 'PROPIEDAD' && tipo === 'Datos generales de la propiedad'
+          ? folders.INFORMACION_GENERAL : folders.JURIDICO;
+        if (!destinationId || !drive.isAccessible(destinationId)) throw fail('PROPERTY_STRUCTURE_NOT_READY');
         var matches = (properties.listDocuments(propertyId) || []).filter(function (document) {
-          return (document.scope || 'PROPIETARIO') === 'PROPIEDAD' &&
-            document.propertyId === propertyId && document.tipo === tipo;
+          var documentScope = document.scope || 'PROPIETARIO';
+          return documentScope === scope && document.propertyId === propertyId && document.tipo === tipo &&
+            (scope === 'PROPIEDAD' || document.ownerId === ownerId);
         });
-        if (matches.length > 1) throw fail('PROPERTY_DOCUMENT_NOT_UNIQUE');
+        if (matches.length > 1) throw fail(scope === 'PROPIEDAD' ? 'PROPERTY_DOCUMENT_NOT_UNIQUE' : 'OWNER_DOCUMENT_NOT_UNIQUE');
         var document = matches[0];
         if (!document) {
-          if (!properties.appendDocument) throw fail('PROPERTY_DOCUMENT_NOT_REGISTERED');
+          if (!properties.appendDocument) throw fail(scope === 'PROPIEDAD' ? 'PROPERTY_DOCUMENT_NOT_REGISTERED' : 'OWNER_DOCUMENT_NOT_REGISTERED');
           var documentId = typeof idGenerator === 'function'
             ? idGenerator() : (typeof Utilities !== 'undefined' && Utilities.getUuid ? Utilities.getUuid() : '');
           if (!documentId) throw fail('UUID_GENERATOR_REQUIRED');
-          document = { id: documentId, ownerId: '', propertyId: propertyId, scope: 'PROPIEDAD',
+          document = { id: documentId, ownerId: ownerId, propertyId: propertyId, scope: scope,
             tipo: tipo, etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '',
             driveFileId: '', verified: false, receivedAt: '', receivedBy: '' };
           properties.appendDocument(document);
@@ -166,16 +187,16 @@ var DocumentLifecycleService = (function () {
           return { ok: true, status: 'RECEIVED', documentId: document.id,
             driveFileId: document.driveFileId, url: drive.getFileUrl(document.driveFileId), verified: false, reused: true };
         }
-        var uploaded = drive.findPropertyDocument(propertyId, document.id, juridicoId, operationId);
+        var uploaded = drive.findPropertyDocument(propertyId, document.id, destinationId, operationId);
         if (!uploaded && document.estado === 'Pendiente') {
           // Recover an upload whose Drive create succeeded before the browser was restarted.
-          uploaded = drive.findPropertyDocument(propertyId, document.id, juridicoId);
+          uploaded = drive.findPropertyDocument(propertyId, document.id, destinationId);
         }
         var reused = !!uploaded;
         if (!uploaded) {
           uploaded = drive.createPropertyDocument({
-            name: property.key + ' - ' + tipo + ' - ' + originalName,
-            parentId: juridicoId, propertyId: propertyId, documentId: document.id,
+            name: property.key + (scope === 'PROPIETARIO' ? ' - ' + (owners.findIndex(function (owner) { return owner.id === ownerId; }) + 1) + ' - ' : ' - ') + tipo + ' - ' + originalName,
+            parentId: destinationId, propertyId: propertyId, documentId: document.id,
             operationId: operationId, env: 'TEST'
           }, blob);
         }
@@ -188,7 +209,7 @@ var DocumentLifecycleService = (function () {
           driveFileId: uploaded.id, estado: 'En revisión', detalle: '', verified: false,
           receivedAt: receivedAt, receivedBy: email
         }, event);
-        if (!saved) throw fail('PROPERTY_DOCUMENT_NOT_REGISTERED');
+        if (!saved) throw fail(scope === 'PROPIEDAD' ? 'PROPERTY_DOCUMENT_NOT_REGISTERED' : 'OWNER_DOCUMENT_NOT_REGISTERED');
         return { ok: true, status: 'RECEIVED', documentId: document.id,
           driveFileId: uploaded.id, url: uploaded.webViewLink || drive.getFileUrl(uploaded.id), verified: false, reused: reused };
       });
@@ -213,7 +234,8 @@ var DocumentLifecycleService = (function () {
         var property = properties.findById(propertyId);
         if (!property) throw fail('PROPERTY_NOT_FOUND');
         var matches = (properties.listDocuments(propertyId) || []).filter(function (document) {
-          return document.id === documentId && document.scope === 'PROPIEDAD' && document.propertyId === propertyId;
+          return document.id === documentId && (document.scope === 'PROPIEDAD' || document.scope === 'PROPIETARIO') &&
+            document.propertyId === propertyId;
         });
         if (matches.length !== 1) throw fail(matches.length ? 'PROPERTY_DOCUMENT_NOT_UNIQUE' : 'PROPERTY_DOCUMENT_NOT_REGISTERED');
         var document = matches[0];
@@ -244,7 +266,8 @@ var DocumentLifecycleService = (function () {
         var property = properties.findById(propertyId);
         if (!property) throw fail('PROPERTY_NOT_FOUND');
         var matches = (properties.listDocuments(propertyId) || []).filter(function (document) {
-          return document.id === documentId && document.scope === 'PROPIEDAD' && document.propertyId === propertyId;
+          return document.id === documentId && (document.scope === 'PROPIEDAD' || document.scope === 'PROPIETARIO') &&
+            document.propertyId === propertyId;
         });
         if (matches.length !== 1) throw fail(matches.length ? 'PROPERTY_DOCUMENT_NOT_UNIQUE' : 'PROPERTY_DOCUMENT_NOT_REGISTERED');
         var document = matches[0];

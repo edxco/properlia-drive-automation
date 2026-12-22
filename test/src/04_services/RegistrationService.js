@@ -20,7 +20,7 @@ var RegistrationService = (function () {
   var CIVIL_STATUSES = ['Soltero(a)', 'Casado(a)', 'Divorciado(a)', 'Viudo(a)', 'Unión libre'];
   var IDENTIFICATION_TYPES = ['INE', 'Pasaporte', 'Cédula profesional', 'Otra'];
   var REQUIRED_DOCUMENTS = ['Identificación oficial', 'Comprobante de domicilio', 'CURP'];
-  var REQUIRED_PROPERTY_DOCUMENTS = ['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'];
+  var REQUIRED_PROPERTY_DOCUMENTS = ['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano', 'Datos generales de la propiedad'];
   var OPTIONAL_DOCUMENTS = ['Acta de nacimiento', 'Constancia de situación fiscal'];
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,9 +108,7 @@ var RegistrationService = (function () {
     }
 
     function validatePhone(phone) {
-      if (!isText(phone)) return false;
-      var digits = phone.replace(/\D/g, '');
-      return digits.length === 10 || (digits.length === 12 && digits.indexOf('52') === 0);
+      return typeof phone === 'string' && /^\d{10}$/.test(phone);
     }
 
     function validateOwner(owner, index, errors) {
@@ -120,7 +118,7 @@ var RegistrationService = (function () {
         return;
       }
       if (!isText(owner.nombreCompleto)) errors.push(error('OWNER_NAME_REQUIRED', 'Captura el nombre completo de cada propietario.', prefix + 'nombreCompleto'));
-      if (!validatePhone(owner.telefono)) errors.push(error('INVALID_PHONE', 'El teléfono debe contener 10 dígitos; se permite el prefijo +52.', prefix + 'telefono'));
+      if (!validatePhone(owner.telefono)) errors.push(error('INVALID_PHONE', 'El teléfono debe contener exactamente 10 dígitos, sin espacios ni prefijo.', prefix + 'telefono'));
       if (!isText(owner.correo) || !EMAIL_RE.test(owner.correo.trim())) errors.push(error('INVALID_EMAIL', 'Captura un correo electrónico válido para cada propietario.', prefix + 'correo'));
       var civil = CIVIL_STATUSES.filter(function (v) { return normalize(v) === normalize(owner.estadoCivil); })[0];
       if (!civil) errors.push(error('INVALID_MARITAL_STATUS', 'Selecciona un estado civil válido.', prefix + 'estadoCivil'));
@@ -162,9 +160,7 @@ var RegistrationService = (function () {
       });
       if (datos.moneda !== undefined && datos.moneda !== '' && datos.moneda !== 'MXN') errors.push(error('INVALID_CURRENCY', 'La moneda debe ser MXN.', 'moneda'));
       ['linkComercial', 'linkJuridico'].forEach(function (field) {
-        if (isText(datos[field]) && !/^https?:\/\/\S+$/i.test(datos[field].trim())) {
-          errors.push(error('INVALID_URL', 'El enlace debe ser una URL http o https válida.', field));
-        }
+        if (isText(datos[field])) errors.push(error('GENERATED_LINK_READ_ONLY', 'Los enlaces comercial y jurídico los genera Properlia al preparar la estructura documental.', field));
       });
       if (!Array.isArray(datos.propietarios) || datos.propietarios.length === 0) {
         errors.push(error('OWNER_REQUIRED', 'Agrega al menos un propietario.', 'propietarios'));
@@ -313,8 +309,8 @@ var RegistrationService = (function () {
         direccion: datos.direccion.trim(),
         ciudad: datos.ciudad.trim(),
         propietarios: owners.map(function (o) { return o.nombreCompleto; }).join('; '),
-        linkComercial: datos.linkComercial || '',
-        linkJuridico: datos.linkJuridico || '',
+        linkComercial: '',
+        linkJuridico: '',
         folderIds: '',
         createdAt: timestamp,
         updatedAt: timestamp,

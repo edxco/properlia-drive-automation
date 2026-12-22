@@ -131,7 +131,7 @@
       grid.className = 'grid';
       [
         { name: 'nombreCompleto', label: 'Nombre completo', type: 'text', placeholder: 'Nombre y apellidos' },
-        { name: 'telefono', label: 'Teléfono', type: 'tel', placeholder: '10 dígitos', pattern: '[0-9+() -]{10,18}' },
+        { name: 'telefono', label: 'Teléfono', type: 'tel', placeholder: '10 dígitos', pattern: '[0-9]{10}', maxlength: '10', inputmode: 'numeric' },
         { name: 'correo', label: 'Correo electrónico', type: 'email', placeholder: 'correo@ejemplo.com' }
       ].forEach(function (field) {
         var label = document.createElement('label'); label.textContent = field.label;
@@ -140,6 +140,14 @@
         input.setAttribute('data-owner-field', field.name);
         input.placeholder = field.placeholder;
         if (field.pattern) input.pattern = field.pattern;
+        if (field.maxlength) input.maxLength = Number(field.maxlength);
+        if (field.inputmode) input.inputMode = field.inputmode;
+        if (field.name === 'telefono') {
+          input.addEventListener('input', function () {
+            var digits = input.value.replace(/\D/g, '').slice(0, 10);
+            if (input.value !== digits) input.value = digits;
+          });
+        }
         label.appendChild(input); grid.appendChild(label);
       });
       var civilLabel = document.createElement('label'); civilLabel.textContent = 'Estado civil';
@@ -174,10 +182,8 @@
         ciudad: form.elements.ciudad.value.trim(),
         terrenoM2: form.elements.terrenoM2.value === '' ? '' : Number(form.elements.terrenoM2.value),
         construccionM2: form.elements.construccionM2.value === '' ? '' : Number(form.elements.construccionM2.value),
-        precio: form.elements.precio.value === '' ? '' : Number(form.elements.precio.value),
+        precio: parsePriceInput(form.elements.precio.value),
         moneda: form.elements.moneda.value || 'MXN',
-        linkComercial: form.elements.linkComercial.value.trim(),
-        linkJuridico: form.elements.linkJuridico.value.trim(),
         propietarios: []
       };
       Array.prototype.forEach.call(document.querySelectorAll('[data-owner-card]'), function (card) {
@@ -188,6 +194,19 @@
         data.propietarios.push(owner);
       });
       return data;
+    }
+
+    function parsePriceInput(value) {
+      var normalized = String(value || '').trim();
+      if (!normalized) return '';
+      if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?$/.test(normalized)) return NaN;
+      return Number(normalized.replace(/,/g, ''));
+    }
+
+    function formatPriceInput(value) {
+      var amount = parsePriceInput(value);
+      if (amount === '' || !isFinite(amount)) return value;
+      return amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     function invalidatePreview() {
@@ -377,6 +396,47 @@
         .api_submitRegistration(request);
     }
 
+    function continueFirstRegistrationDocuments(registration) {
+      var stage = $('first-registration-documents');
+      var result = $('first-registration-documents-result');
+      stage.hidden = false;
+      $('registration-card').hidden = true;
+      $('document-lookup-card').hidden = true;
+      result.textContent = 'Preparando Jurídico y Comercial en Drive TEST…';
+      result.className = 'result muted';
+      function retry(message) {
+        result.textContent = message;
+        result.className = 'result bad';
+        var button = document.createElement('button');
+        button.type = 'button'; button.className = 'secondary';
+        button.textContent = 'Reintentar preparación';
+        button.addEventListener('click', function () { continueFirstRegistrationDocuments(registration); });
+        result.appendChild(document.createTextNode(' ')); result.appendChild(button);
+      }
+      google.script.run.withSuccessHandler(function (prepared) {
+        if (!prepared || prepared.error || !prepared.folderIds) {
+          retry((prepared && prepared.error) || 'No se pudo preparar la estructura documental.'); return;
+        }
+        google.script.run.withSuccessHandler(function (lookup) {
+          if (!lookup || lookup.error || !lookup.found || !lookup.property) {
+            retry((lookup && lookup.error) || 'No se pudieron cargar los documentos registrados.'); return;
+          }
+          var property = lookup.property;
+          result.textContent = 'Estructura lista. Adjunta los documentos obligatorios y opcionales que correspondan. Puedes salir y retomar esta etapa buscando la clave institucional.';
+          result.className = 'result ok';
+          var summary = document.createElement('p'); summary.textContent = property.key + ' · Expediente: ' + property.expediente;
+          result.appendChild(summary);
+          renderOwnerDocumentUploads(result, property);
+          renderPropertyDocumentUploads(result, property);
+          renderOptionalContentFolders(result, property);
+        }).withFailureHandler(function (error) {
+          retry('Error al consultar los documentos: ' + (error && error.message ? error.message : error));
+        }).api_findPropertyForDocuments(registration.key);
+      }).withFailureHandler(function (error) {
+        retry('Error al preparar la estructura: ' + (error && error.message ? error.message : error));
+      }).api_ensurePropertyFolders({ propertyId: registration.id, operationId: newUuid() });
+    }
+
     function renderSubmitResult(r) {
       var box = $('registration-result'); box.textContent = ''; box.className = 'result';
       if (r && r.ok) {
@@ -385,7 +445,7 @@
         box.appendChild(title);
         var key = document.createElement('p'); key.textContent = 'Clave institucional: ' + r.key; key.className = 'key'; box.appendChild(key);
         var detail = document.createElement('p'); detail.textContent = 'ID interno: ' + r.id + ' · Expediente: ' + r.expediente; box.appendChild(detail);
-        renderFolderPreparation(box, r);
+        continueFirstRegistrationDocuments(r);
       } else {
         var title = document.createElement('p'); title.className = 'bad';
         title.textContent = 'El registro no se completó. Revisa el detalle y vuelve a consultar antes de reintentar.';
@@ -398,36 +458,27 @@
       }
     }
 
-    function renderPropertyDocumentUploads(container, property) {
+    function renderDocumentUploadSection(container, propertyId, title, noteText, items, scope, ownerId, existingDocuments) {
       var area = document.createElement('section');
       area.className = 'notice';
-      var heading = document.createElement('h3');
-      heading.textContent = 'Cargar documentos de propiedad en Jurídico';
-      area.appendChild(heading);
-      var note = document.createElement('p');
-      note.className = 'muted';
-      note.textContent = 'Obligatorios: Contrato de servicio, Predial, Recibo de luz, Escrituras y Plano. Opcionales: Agua de no adeudo, Alineamiento y número oficial, y Factura complemento. Se aceptan PDF, JPG y PNG de hasta 15 MB. Cualquier registrador autorizado puede verificar o rechazar un archivo.';
-      area.appendChild(note);
-      var documentTypes = [
-        { tipo: 'Contrato de servicio', optional: false }, { tipo: 'Predial', optional: false },
-        { tipo: 'Recibo de luz', optional: false }, { tipo: 'Escrituras', optional: false },
-        { tipo: 'Plano', optional: false }, { tipo: 'Agua de no adeudo', optional: true },
-        { tipo: 'Alineamiento y número oficial', optional: true }, { tipo: 'Factura complemento', optional: true }
-      ];
-      documentTypes.forEach(function (item) {
+      var heading = document.createElement('h3'); heading.textContent = title; area.appendChild(heading);
+      var note = document.createElement('p'); note.className = 'muted'; note.textContent = noteText; area.appendChild(note);
+      items.forEach(function (item) {
         var tipo = item.tipo;
-        var existing = (property.documentos || []).filter(function (item) { return item.tipo === tipo; })[0] || {};
+        var existing = (existingDocuments || []).filter(function (document) { return document.tipo === tipo; })[0] || {};
         var form = document.createElement('form');
         form.className = 'owner-card';
-        var propertyId = document.createElement('input'); propertyId.type = 'hidden'; propertyId.name = 'propertyId'; propertyId.value = property.id;
+        var propertyInput = document.createElement('input'); propertyInput.type = 'hidden'; propertyInput.name = 'propertyId'; propertyInput.value = propertyId;
+        var documentScope = document.createElement('input'); documentScope.type = 'hidden'; documentScope.name = 'scope'; documentScope.value = scope;
+        var owner = document.createElement('input'); owner.type = 'hidden'; owner.name = 'ownerId'; owner.value = ownerId || '';
         var documentType = document.createElement('input'); documentType.type = 'hidden'; documentType.name = 'tipo'; documentType.value = tipo;
         var operation = document.createElement('input'); operation.type = 'hidden'; operation.name = 'operationId'; operation.value = newUuid();
-        form.appendChild(propertyId); form.appendChild(documentType); form.appendChild(operation);
+        form.appendChild(propertyInput); form.appendChild(documentScope); form.appendChild(owner); form.appendChild(documentType); form.appendChild(operation);
         var label = document.createElement('label'); label.textContent = tipo + (item.optional ? ' (opcional)' : ' (obligatorio)');
         var file = document.createElement('input'); file.type = 'file'; file.name = 'file';
         file.accept = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'; file.required = true;
         label.appendChild(file); form.appendChild(label);
-        var submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Cargar a Jurídico';
+        var submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Cargar a ' + item.destination;
         var status = document.createElement('div'); status.className = 'muted';
         var reviewArea = document.createElement('div');
         form.appendChild(submit); form.appendChild(status); form.appendChild(reviewArea);
@@ -458,7 +509,7 @@
             }).withFailureHandler(function (error) {
               verify.disabled = false; reject.disabled = false; status.className = 'bad';
               status.textContent = 'Error: ' + (error && error.message ? error.message : error);
-            }).api_verifyPropertyDocument({ propertyId: property.id, documentId: documentId, operationId: newUuid() });
+            }).api_verifyPropertyDocument({ propertyId: propertyId, documentId: documentId, operationId: newUuid() });
           });
           reject.addEventListener('click', function () {
             if (reason.value.trim().length < 5) { status.className = 'bad'; status.textContent = 'Escribe un motivo de al menos 5 caracteres.'; return; }
@@ -475,7 +526,7 @@
             }).withFailureHandler(function (error) {
               verify.disabled = false; reject.disabled = false; status.className = 'bad';
               status.textContent = 'Error: ' + (error && error.message ? error.message : error);
-            }).api_rejectPropertyDocument({ propertyId: property.id, documentId: documentId,
+            }).api_rejectPropertyDocument({ propertyId: propertyId, documentId: documentId,
               operationId: newUuid(), reason: reason.value.trim() });
           });
           reviewArea.appendChild(verify); reviewArea.appendChild(reason); reviewArea.appendChild(reject);
@@ -519,6 +570,44 @@
         area.appendChild(form);
       });
       container.appendChild(area);
+    }
+
+    function renderPropertyDocumentUploads(container, property) {
+      var legal = [
+        { tipo: 'Contrato de servicio', optional: false, destination: 'Jurídico' },
+        { tipo: 'Predial', optional: false, destination: 'Jurídico' },
+        { tipo: 'Recibo de luz', optional: false, destination: 'Jurídico' },
+        { tipo: 'Escrituras', optional: false, destination: 'Jurídico' },
+        { tipo: 'Plano', optional: false, destination: 'Jurídico' },
+        { tipo: 'Agua de no adeudo', optional: true, destination: 'Jurídico' },
+        { tipo: 'Alineamiento y número oficial', optional: true, destination: 'Jurídico' },
+        { tipo: 'Factura complemento', optional: true, destination: 'Jurídico' }
+      ];
+      renderDocumentUploadSection(container, property.id, 'Documentos de la propiedad · Jurídico',
+        'Obligatorios: Contrato de servicio, Predial, Recibo de luz, Escrituras y Plano. Opcionales: Agua de no adeudo, Alineamiento y número oficial, y Factura complemento. PDF, JPG o PNG de hasta 15 MB.',
+        legal, 'PROPIEDAD', '', property.documentos);
+      renderDocumentUploadSection(container, property.id, 'Datos generales de la propiedad · Comercial',
+        'Adjunta la ficha o documento de datos generales de la propiedad. Es obligatorio y se guarda en Información General.',
+        [{ tipo: 'Datos generales de la propiedad', optional: false, destination: 'Comercial' }],
+        'PROPIEDAD', '', property.documentos);
+    }
+
+    function renderOwnerDocumentUploads(container, property) {
+      (property.propietarios || []).forEach(function (owner) {
+        var types = [
+          { tipo: 'Identificación oficial', optional: false, destination: 'Jurídico' },
+          { tipo: 'Comprobante de domicilio', optional: false, destination: 'Jurídico' },
+          { tipo: 'CURP', optional: false, destination: 'Jurídico' }
+        ];
+        if ((owner.documentos || []).some(function (document) { return document.tipo === 'Acta de matrimonio'; })) {
+          types.push({ tipo: 'Acta de matrimonio', optional: false, destination: 'Jurídico' });
+        }
+        types.push({ tipo: 'Acta de nacimiento', optional: true, destination: 'Jurídico' });
+        types.push({ tipo: 'Constancia de situación fiscal', optional: true, destination: 'Jurídico' });
+        renderDocumentUploadSection(container, property.id, owner.label + ' · Documentos del propietario',
+          'Obligatorios: Identificación oficial, Comprobante de domicilio y CURP. PDF, JPG o PNG de hasta 15 MB.',
+          types, 'PROPIETARIO', owner.id, owner.documentos);
+      });
     }
 
     function renderOptionalContentFolders(container, property) {
@@ -601,6 +690,7 @@
         existingResult.appendChild(document.createTextNode(' · '));
         existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.folders.INFORMACION_GENERAL), 'Información General'));
         area.appendChild(existingResult);
+        renderOwnerDocumentUploads(area, registration);
         renderPropertyDocumentUploads(area, registration);
         renderOptionalContentFolders(area, registration);
         box.appendChild(area);
@@ -640,6 +730,7 @@
             if (folders.JURIDICO) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.JURIDICO), 'Jurídico')); }
             if (folders.INFORMACION_GENERAL) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.INFORMACION_GENERAL), 'Información General')); }
             if (box.id === 'document-lookup-result') {
+              renderOwnerDocumentUploads(result, registration);
               renderPropertyDocumentUploads(result, registration);
               renderOptionalContentFolders(result, registration);
             }
@@ -713,6 +804,9 @@
     }
     $('registration-form').addEventListener('input', onPropertyDataChanged);
     $('registration-form').addEventListener('change', onPropertyDataChanged);
+    $('registration-form').elements.precio.addEventListener('blur', function () {
+      this.value = formatPriceInput(this.value);
+    });
 
     addOwner();
     loadStatus();

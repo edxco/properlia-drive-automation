@@ -102,6 +102,7 @@ test('busca por clave institucional y devuelve solo datos necesarios para prepar
   assert.equal(result.property.id, PID);
   assert.equal(result.property.key, 'PR-LV-CASA-CHL');
   assert.equal(result.property.titulo, 'Casa de prueba');
+  assert.equal(result.property.folderIds, null);
   assert.equal(Object.hasOwn(result.property, 'direccion'), false);
   assert.deepEqual(Array.from(result.property.documentos), []);
   assert.equal(s.service.findPropertyByKey('PR-NO-EXISTE').found, false);
@@ -122,12 +123,21 @@ test('la búsqueda resume el estado de documentos de propiedad sin exponer datos
 
 test('las subcarpetas de contenido solo se crean al solicitarlas y no se duplican', () => {
   const s = setup();
-  s.service.ensure(PID, OP);
+  const prepared = s.service.ensure(PID, OP);
   assert.equal(s.folders.size, 3);
   const one = s.service.ensureOptionalFolder(PID, 'FOTOGRAFIAS', OP);
   const two = s.service.ensureOptionalFolder(PID, 'FOTOGRAFIAS', OP);
   assert.equal(one.folderId, two.folderId);
   assert.equal(s.folders.size, 4);
+  assert.equal(Array.from(s.folders.keys()).some((key) =>
+    key === `${PID}:FOTOGRAFIAS:${prepared.folderIds.folders.INFORMACION_GENERAL}`), true);
+});
+
+test('la búsqueda devuelve los folderIds versionados para reabrir la carga documental', () => {
+  const s = setup();
+  s.service.ensure(PID, OP);
+  const result = s.service.findPropertyByKey('PR-LV-CASA-CHL');
+  assert.deepEqual(result.property.folderIds, s.property.folderIds);
 });
 
 test('recibe el documento de propiedad en Jurídico y lo deja En revisión sin verificarlo', () => {

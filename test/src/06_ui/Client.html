@@ -58,6 +58,20 @@
 
     function fail(id) { return function (e) { setText(id, 'Error: ' + (e && e.message ? e.message : e), 'bad'); }; }
 
+    function documentErrorText(response, fallback) {
+      var messages = {
+        DOCUMENT_FILE_REQUIRED: 'Selecciona un archivo.',
+        DOCUMENT_FILE_TYPE_INVALID: 'El archivo debe ser PDF, JPG o PNG.',
+        DOCUMENT_FILE_TOO_LARGE: 'El archivo supera el límite de 15 MB.',
+        DOCUMENT_FILE_EMPTY: 'El archivo está vacío.',
+        PROPERTY_STRUCTURE_NOT_READY: 'Primero prepara la estructura documental de la propiedad.',
+        DOCUMENT_FILE_NOT_ACCESSIBLE: 'No se pudo comprobar el acceso al archivo en Drive TEST.',
+        DOCUMENT_ALREADY_VERIFIED: 'Este documento ya está verificado.',
+        DOCUMENT_REJECTION_REASON_REQUIRED: 'Escribe un motivo de al menos 5 caracteres.'
+      };
+      return messages[response && response.code] || (response && response.error) || fallback;
+    }
+
     function loadStatus() {
       setText('connection', 'Cargando…');
       google.script.run.withSuccessHandler(renderStatus).withFailureHandler(fail('connection')).api_getStatus();
@@ -384,6 +398,122 @@
       }
     }
 
+    function renderPropertyDocumentUploads(container, property) {
+      var area = document.createElement('section');
+      area.className = 'notice';
+      var heading = document.createElement('h3');
+      heading.textContent = 'Cargar documentos obligatorios en Jurídico';
+      area.appendChild(heading);
+      var note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = 'Se aceptan PDF, JPG y PNG de hasta 15 MB. Todo archivo nuevo queda En revisión. Cualquier registrador autorizado puede verificarlo o rechazarlo con un motivo.';
+      area.appendChild(note);
+      ['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'].forEach(function (tipo) {
+        var existing = (property.documentos || []).filter(function (item) { return item.tipo === tipo; })[0] || {};
+        var form = document.createElement('form');
+        form.className = 'owner-card';
+        var propertyId = document.createElement('input'); propertyId.type = 'hidden'; propertyId.name = 'propertyId'; propertyId.value = property.id;
+        var documentType = document.createElement('input'); documentType.type = 'hidden'; documentType.name = 'tipo'; documentType.value = tipo;
+        var operation = document.createElement('input'); operation.type = 'hidden'; operation.name = 'operationId'; operation.value = newUuid();
+        form.appendChild(propertyId); form.appendChild(documentType); form.appendChild(operation);
+        var label = document.createElement('label'); label.textContent = tipo;
+        var file = document.createElement('input'); file.type = 'file'; file.name = 'file';
+        file.accept = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'; file.required = true;
+        label.appendChild(file); form.appendChild(label);
+        var submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Cargar a Jurídico';
+        var status = document.createElement('div'); status.className = 'muted';
+        var reviewArea = document.createElement('div');
+        form.appendChild(submit); form.appendChild(status); form.appendChild(reviewArea);
+        function showDocumentLink(url) {
+          if (!url) return;
+          status.appendChild(document.createTextNode(' '));
+          status.appendChild(link(url, 'Abrir archivo'));
+        }
+        function showReviewActions(documentId, url) {
+          file.disabled = true; submit.disabled = true;
+          reviewArea.textContent = '';
+          showDocumentLink(url);
+          var verify = document.createElement('button'); verify.type = 'button'; verify.textContent = 'Verificar documento';
+          var reason = document.createElement('input'); reason.type = 'text'; reason.maxLength = 300;
+          reason.placeholder = 'Motivo si se rechaza (mínimo 5 caracteres)';
+          var reject = document.createElement('button'); reject.type = 'button'; reject.className = 'secondary';
+          reject.textContent = 'Rechazar y solicitar nueva carga';
+          verify.addEventListener('click', function () {
+            verify.disabled = true; reject.disabled = true; status.className = 'muted'; status.textContent = 'Guardando verificación…';
+            google.script.run.withSuccessHandler(function (response) {
+              if (!response || response.error) {
+                verify.disabled = false; reject.disabled = false; status.className = 'bad';
+                status.textContent = documentErrorText(response, 'No se pudo verificar el documento.'); return;
+              }
+              reviewArea.textContent = ''; status.className = 'ok';
+              status.textContent = 'Verificado. Estado del expediente: ' + response.expediente + '.';
+              showDocumentLink(url); loadStatus();
+            }).withFailureHandler(function (error) {
+              verify.disabled = false; reject.disabled = false; status.className = 'bad';
+              status.textContent = 'Error: ' + (error && error.message ? error.message : error);
+            }).api_verifyPropertyDocument({ propertyId: property.id, documentId: documentId, operationId: newUuid() });
+          });
+          reject.addEventListener('click', function () {
+            if (reason.value.trim().length < 5) { status.className = 'bad'; status.textContent = 'Escribe un motivo de al menos 5 caracteres.'; return; }
+            verify.disabled = true; reject.disabled = true; status.className = 'muted'; status.textContent = 'Registrando rechazo…';
+            google.script.run.withSuccessHandler(function (response) {
+              if (!response || response.error) {
+                verify.disabled = false; reject.disabled = false; status.className = 'bad';
+                status.textContent = documentErrorText(response, 'No se pudo registrar el rechazo.'); return;
+              }
+              reviewArea.textContent = ''; file.disabled = false; file.value = ''; submit.disabled = false;
+              submit.textContent = 'Cargar versión corregida'; operation.value = newUuid();
+              status.className = 'bad'; status.textContent = 'Rechazado: ' + reason.value.trim() + ' Selecciona el archivo corregido.';
+              loadStatus();
+            }).withFailureHandler(function (error) {
+              verify.disabled = false; reject.disabled = false; status.className = 'bad';
+              status.textContent = 'Error: ' + (error && error.message ? error.message : error);
+            }).api_rejectPropertyDocument({ propertyId: property.id, documentId: documentId,
+              operationId: newUuid(), reason: reason.value.trim() });
+          });
+          reviewArea.appendChild(verify); reviewArea.appendChild(reason); reviewArea.appendChild(reject);
+        }
+        if (existing.estado === 'En revisión' && existing.driveFileId) {
+          status.className = 'muted'; status.textContent = 'Recibido y En revisión.';
+          showReviewActions(existing.id, existing.url);
+        } else if (existing.estado === 'Recibido' && existing.verified) {
+          file.disabled = true; submit.disabled = true; submit.textContent = 'Verificado';
+          status.className = 'ok'; status.textContent = 'Verificado.'; showDocumentLink(existing.url);
+        } else if (existing.estado === 'Rechazado') {
+          status.className = 'bad'; status.textContent = 'Rechazado: ' + (existing.detalle || 'Se solicita una nueva carga.');
+          submit.textContent = 'Cargar versión corregida';
+        }
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          if (!file.files || !file.files.length) { status.className = 'bad'; status.textContent = 'Selecciona un archivo.'; return; }
+          submit.disabled = true;
+          status.className = 'muted'; status.textContent = 'Cargando y vinculando al Registro Central TEST…';
+          google.script.run
+            .withSuccessHandler(function (response) {
+              if (!response || response.error || !response.driveFileId) {
+                submit.disabled = false;
+                status.className = 'bad'; status.textContent = documentErrorText(response, 'No se confirmó la carga.');
+                return;
+              }
+              file.disabled = true;
+              submit.textContent = 'Cargado';
+              status.className = 'ok';
+              status.textContent = 'Recibido y En revisión; falta la verificación documental.';
+              showReviewActions(response.documentId, response.url);
+              loadStatus();
+            })
+            .withFailureHandler(function (error) {
+              submit.disabled = false;
+              status.className = 'bad';
+              status.textContent = 'Error: ' + (error && error.message ? error.message : error);
+            })
+            .api_receivePropertyDocument(form);
+        });
+        area.appendChild(form);
+      });
+      container.appendChild(area);
+    }
+
     function renderFolderPreparation(box, registration) {
       var area = document.createElement('div');
       area.className = 'notice';
@@ -421,6 +551,7 @@
             if (response.folderIds.rootId) result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(response.folderIds.rootId), 'Carpeta de propiedad'));
             if (folders.JURIDICO) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.JURIDICO), 'Jurídico')); }
             if (folders.INFORMACION_GENERAL) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.INFORMACION_GENERAL), 'Información General')); }
+            if (box.id === 'document-lookup-result') renderPropertyDocumentUploads(result, registration);
             loadStatus();
           })
           .withFailureHandler(function (error) {

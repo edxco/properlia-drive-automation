@@ -25,6 +25,7 @@ var CentralRegistryRepository = (function () {
     'id', 'key', 'origin', 'operation', 'type', 'zone', 'createdAt', 'createdBy',
     'baseKey', 'operationId', 'catalogVersion', 'authorizationId'
   ];
+  var IMMUTABLE_DOCUMENT_FIELDS = ['id', 'ownerId', 'propertyId', 'scope', 'tipo', 'etiqueta'];
 
   function codedError(code, message) {
     var error = new Error(message || code);
@@ -174,6 +175,12 @@ var CentralRegistryRepository = (function () {
       return property;
     }
 
+    function appendDocument(record) {
+      var row = schema.toRow('Documentos', record);
+      sheetRepo.batchUpdate(spreadsheetId, [appendRequest_('Documentos', [row])], sheetsApi);
+      return record;
+    }
+
     function appendAudit(event) {
       var row = schema.toRow('Auditoria', event);
       sheetRepo.batchUpdate(spreadsheetId, [appendRequest_('Auditoria', [row])], sheetsApi);
@@ -213,6 +220,75 @@ var CentralRegistryRepository = (function () {
         }
       };
       sheetRepo.batchUpdate(spreadsheetId, [request], sheetsApi);
+      return updated;
+    }
+
+    function updateDocumentById(id, changes) {
+      if (!id || !changes || typeof changes !== 'object' || Array.isArray(changes)) {
+        throw codedError('INVALID_UPDATE', 'Se requiere un ID de documento y un objeto de cambios.');
+      }
+      Object.keys(changes).forEach(function (field) {
+        if (IMMUTABLE_DOCUMENT_FIELDS.indexOf(field) !== -1) {
+          throw codedError('IMMUTABLE_FIELD', 'No se puede modificar el campo documental inmutable: ' + field + '.');
+        }
+      });
+      var rows = readTab_('Documentos');
+      var found = null;
+      rows.some(function (item) {
+        if (item.record.id === id) { found = item; return true; }
+        return false;
+      });
+      if (!found) return null;
+      var updated = {};
+      Object.keys(found.record).forEach(function (field) { updated[field] = found.record[field]; });
+      Object.keys(changes).forEach(function (field) {
+        if (!Object.prototype.hasOwnProperty.call(updated, field)) {
+          throw codedError('UNKNOWN_DOCUMENT_FIELD', 'Campo documental desconocido: ' + field + '.');
+        }
+        updated[field] = changes[field];
+      });
+      var row = schema.toRow('Documentos', updated);
+      sheetRepo.batchUpdate(spreadsheetId, [{
+        updateCells: {
+          start: { sheetId: getSheetMap_().Documentos, rowIndex: found.rowNumber - 1, columnIndex: 0 },
+          rows: [rowData(row)], fields: 'userEnteredValue'
+        }
+      }], sheetsApi);
+      return updated;
+    }
+
+    function updateDocumentAndAppendAudit(id, changes, event) {
+      if (!event) throw codedError('AUDIT_EVENT_REQUIRED', 'La verificación requiere un evento de auditoría.');
+      if (!id || !changes || typeof changes !== 'object' || Array.isArray(changes)) {
+        throw codedError('INVALID_UPDATE', 'Se requiere un ID de documento y un objeto de cambios.');
+      }
+      Object.keys(changes).forEach(function (field) {
+        if (IMMUTABLE_DOCUMENT_FIELDS.indexOf(field) !== -1) {
+          throw codedError('IMMUTABLE_FIELD', 'No se puede modificar el campo documental inmutable: ' + field + '.');
+        }
+      });
+      var rows = readTab_('Documentos');
+      var found = null;
+      rows.some(function (item) {
+        if (item.record.id === id) { found = item; return true; }
+        return false;
+      });
+      if (!found) return null;
+      var updated = {};
+      Object.keys(found.record).forEach(function (field) { updated[field] = found.record[field]; });
+      Object.keys(changes).forEach(function (field) {
+        if (!Object.prototype.hasOwnProperty.call(updated, field)) throw codedError('UNKNOWN_DOCUMENT_FIELD');
+        updated[field] = changes[field];
+      });
+      var documentRow = schema.toRow('Documentos', updated);
+      var auditRow = schema.toRow('Auditoria', event);
+      sheetRepo.batchUpdate(spreadsheetId, [
+        { updateCells: {
+          start: { sheetId: getSheetMap_().Documentos, rowIndex: found.rowNumber - 1, columnIndex: 0 },
+          rows: [rowData(documentRow)], fields: 'userEnteredValue'
+        } },
+        appendRequest_('Auditoria', [auditRow])
+      ], sheetsApi);
       return updated;
     }
 
@@ -259,8 +335,11 @@ var CentralRegistryRepository = (function () {
         return findProperty_(function () { return true; }).map(function (property) { return property.key; });
       },
       insertWithAudit: insertWithAudit,
+      appendDocument: appendDocument,
       appendAudit: appendAudit,
-      updateById: updateById
+      updateById: updateById,
+      updateDocumentById: updateDocumentById,
+      updateDocumentAndAppendAudit: updateDocumentAndAppendAudit
     });
   }
 

@@ -26,7 +26,11 @@ El alta crea filas pendientes para los documentos obligatorios de propietario y 
 
 El alta inicial siempre deja `expediente=Incompleto`. `expedienteStatus` solo devuelve `Completo` si hay al menos un propietario, la estructura base existe y es accesible, y todos los documentos obligatorios aplicables tienen estado Recibido, `verified=true`, `driveFileId` y acceso comprobable. Los documentos opcionales nunca bloquean Completo. Las referencias históricas en `archivo` se preservan pero no sirven por sí solas como evidencia de acceso; deben resolverse y verificarse antes de migrar a `driveFileId`.
 
-La fábrica `DocumentLifecycleFactory` valida identidad y recursos TEST antes de ensamblar los adaptadores. Se exponen endpoints protegidos para buscar por clave, preparar estructura, crear una subcarpeta opcional y recalcular el estado. La UI permite continuar un expediente existente por clave institucional y preparar la estructura base con confirmación explícita. La búsqueda devuelve solo ID, clave, título y estado. No crea carpetas automáticamente. Las subcarpetas opcionales aún no se ofrecen en UI. Las pruebas usan dobles y no se ejecutaron operaciones externas.
+La fábrica `DocumentLifecycleFactory` valida identidad y recursos TEST antes de ensamblar los adaptadores. La UI permite continuar por clave, preparar la estructura base y cargar los cinco documentos obligatorios de propiedad como PDF, JPG o PNG de hasta 15 MB en Jurídico. La carga escribe el ID de Drive, estado `En revisión`, fecha y registrador en la fila pendiente existente. En propiedades históricas donde falte la fila del tipo seleccionado, se agrega una única fila de propiedad para ese documento bajo bloqueo. El reintento busca el archivo por `propertyId`, `documentId` y `operationId`, evitando una segunda copia si la escritura en Sheets falla después de cargarlo.
+
+Cualquier registrador autorizado puede verificar o rechazar cada documento. Verificar requiere que el archivo sea accesible y cambia su estado a `Recibido` junto con `verified=true`; el cambio y su evento `DOCUMENTO_VERIFICADO` se escriben en un batch atómico. Rechazar exige un motivo de al menos cinco caracteres, deja `estado=Rechazado` y conserva el motivo en `detalle`; registra `DOCUMENTO_RECHAZADO` en Auditoría. Una versión corregida se carga con un operationId nuevo y vuelve a `En revisión`. La carga o verificación de los cinco documentos de propiedad no basta para completar el expediente: siguen aplicando los requisitos obligatorios del propietario.
+
+Las subcarpetas opcionales aún no se ofrecen en UI. Las pruebas usan dobles y no ejecutan operaciones remotas de Drive o Sheets.
 
 ## `folderIds` v1
 
@@ -61,16 +65,18 @@ La obligatoriedad documental y la existencia de subcarpetas son decisiones disti
 - `verified`, `receivedAt`, `receivedBy`: evidencia de recepción verificada; la validación del esquema no puede comprobar accesibilidad real de Drive.
 - Un documento `Recibido` requiere referencia de archivo y `verified=true` en el contrato nuevo.
 
-## Operación documental
+## Recepción y verificación documental
 
-`RegistrySchema.validateDocumentOperation` valida el sobre `{operationId, propertyId, scope, ownerId?}`. `operationId` es un UUID independiente del alta inicial de propiedad y se conserva en cada reintento. Este contrato no prescribe todavía una tabla de operaciones persistentes ni implementa bloqueo, saga, creación de Drive o deduplicación remota.
+`RegistrySchema.validateDocumentOperation` valida el sobre `{operationId, propertyId, scope, ownerId?}`. Para cada carga, `operationId` es un UUID independiente del alta inicial y se conserva al reintentar la misma selección de archivo. La aplicación crea el archivo dentro del folderId Jurídico ya asociado, marca `appProperties` con el entorno, la propiedad, la fila de documento y el operationId, y después actualiza esa fila existente. Si la operación fue rechazada, una nueva carga usa un operationId diferente; el registro apunta a la nueva versión y la anterior permanece en Drive para recuperación.
+
+La recepción, verificación y rechazo requieren operationId y se auditan. La recepción/verificación y sus eventos se escriben atómicamente en Sheets. Los motivos de rechazo se conservan en `detalle`; cada evento de auditoría registra documento, tipo y archivo, sin agregar columnas al esquema. El archivo nunca se considera verificado solo por existir en Drive.
 
 ## Estado y compatibilidad
 
 `expediente` y sus valores actuales permanecen en Propiedades. Completo solo podrá calcularse cuando un servicio futuro verifique toda la estructura aplicable y todos los documentos obligatorios recibidos, verificados y accesibles. La creación de carpetas por sí sola nunca bastará. Las filas antiguas sin nuevos valores siguen decodificando con campos vacíos.
 
-## Pendientes antes del servicio
+## Siguientes pendientes
 
-1. Inventariar los formatos reales de `archivo` en filas históricas TEST; cualquier lector debe conservar el valor original, validarlo antes de resolverlo y comprobar acceso antes de tratarlo como archivo utilizable.
-2. Definir evidencias y estados intermedios de una operación parcial (`INICIANDO`, `REPARACION`, etc.) sin confundirlos con `expediente`.
-3. Aprobar migración aditiva de encabezados TEST antes de que el código extendido se sincronice.
+1. Añadir carga, revisión y verificación para los documentos obligatorios del propietario; los requisitos condicionales y opcionales deben conservar su comportamiento.
+2. Inventariar los formatos reales de `archivo` en filas históricas TEST; conservar cada valor original y comprobar acceso antes de tratarlo como archivo utilizable.
+3. Decidir si se necesitan subcarpetas opcionales en la UI y cómo se mostrarán los documentos rechazados en reportes de expediente.

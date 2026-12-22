@@ -13,6 +13,8 @@ var DocumentLifecycleService = (function () {
   var OWNER_REQUIRED = Object.freeze(['Identificación oficial', 'Comprobante de domicilio', 'CURP']);
   var PROPERTY_REQUIRED = Object.freeze(['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano']);
   var OPTIONAL_PROPERTY = Object.freeze(['Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento']);
+  var MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
+  var PROPERTY_DOCUMENT_MIME_TYPES = Object.freeze(['application/pdf', 'image/jpeg', 'image/png']);
 
   function fail(code, message) {
     var error = new Error(message || code);
@@ -31,6 +33,7 @@ var DocumentLifecycleService = (function () {
     var lock = deps.lock;
     var identity = deps.identity;
     var policy = deps.policy;
+    var idGenerator = deps.idGenerator;
     var clock = deps.clock || { now: function () { return new Date().toISOString(); } };
     if (!properties || !drive || !lock || !identity || !policy) throw fail('DEPENDENCIES_REQUIRED');
 
@@ -92,9 +95,160 @@ var DocumentLifecycleService = (function () {
       if (matches.length > 1) throw fail('PROPERTY_KEY_NOT_UNIQUE');
       if (!matches.length) return { found: false };
       var property = matches[0];
+      var documentSummary = (properties.listDocuments(property.id) || []).filter(function (document) {
+        return (document.scope || 'PROPIETARIO') === 'PROPIEDAD' && document.propertyId === property.id &&
+          PROPERTY_REQUIRED.indexOf(document.tipo) !== -1;
+      }).map(function (document) {
+        var accessible = document.driveFileId && drive.isAccessible(document.driveFileId);
+        return { id: document.id, tipo: document.tipo, estado: document.estado || 'Pendiente',
+          verified: document.verified === true, driveFileId: document.driveFileId || '',
+          detalle: document.detalle || '', url: accessible ? drive.getFileUrl(document.driveFileId) : '' };
+      });
       return { found: true, property: {
-        id: property.id, key: property.key, titulo: property.titulo || '', expediente: property.expediente || 'Incompleto'
+        id: property.id, key: property.key, titulo: property.titulo || '', expediente: property.expediente || 'Incompleto',
+        documentos: documentSummary
       } };
+    }
+    function receivePropertyDocument(form) {
+      var email = authorize();
+      if (!form || typeof form !== 'object' || Array.isArray(form)) throw fail('INVALID_DOCUMENT_UPLOAD');
+      var propertyId = String(form.propertyId || '');
+      var tipo = String(form.tipo || '');
+      var operationId = String(form.operationId || '');
+      var blob = form.file;
+      if (!propertyId || !/^[A-Za-z0-9_-]{10,}$/.test(propertyId)) throw fail('INVALID_IDENTIFIER');
+      if (!validOperationId(operationId)) throw fail('INVALID_OPERATION_ID');
+      if (PROPERTY_REQUIRED.indexOf(tipo) === -1) throw fail('PROPERTY_DOCUMENT_TYPE_INVALID');
+      if (!blob || typeof blob.getBytes !== 'function' || typeof blob.getName !== 'function' ||
+          typeof blob.getContentType !== 'function') throw fail('DOCUMENT_FILE_REQUIRED');
+      var mimeType = String(blob.getContentType() || '').toLowerCase();
+      if (PROPERTY_DOCUMENT_MIME_TYPES.indexOf(mimeType) === -1) throw fail('DOCUMENT_FILE_TYPE_INVALID');
+      var bytes = blob.getBytes();
+      if (!bytes || !bytes.length) throw fail('DOCUMENT_FILE_EMPTY');
+      if (bytes.length > MAX_DOCUMENT_BYTES) throw fail('DOCUMENT_FILE_TOO_LARGE');
+      var originalName = String(blob.getName() || 'documento').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120);
+      if (!originalName) originalName = 'documento';
+
+      return lock.withLock(15000, function () {
+        var property = properties.findById(propertyId);
+        if (!property) throw fail('PROPERTY_NOT_FOUND');
+        var folderIds = property.folderIds || {};
+        if (typeof folderIds === 'string' && folderIds) {
+          try { folderIds = JSON.parse(folderIds); } catch (e) { folderIds = {}; }
+        }
+        var juridicoId = folderIds && folderIds.version === 1 && folderIds.folders
+          ? folderIds.folders.JURIDICO : '';
+        if (!juridicoId || !drive.isAccessible(juridicoId)) throw fail('PROPERTY_STRUCTURE_NOT_READY');
+        var matches = (properties.listDocuments(propertyId) || []).filter(function (document) {
+          return (document.scope || 'PROPIETARIO') === 'PROPIEDAD' &&
+            document.propertyId === propertyId && document.tipo === tipo;
+        });
+        if (matches.length > 1) throw fail('PROPERTY_DOCUMENT_NOT_UNIQUE');
+        var document = matches[0];
+        if (!document) {
+          if (!properties.appendDocument) throw fail('PROPERTY_DOCUMENT_NOT_REGISTERED');
+          var documentId = typeof idGenerator === 'function'
+            ? idGenerator() : (typeof Utilities !== 'undefined' && Utilities.getUuid ? Utilities.getUuid() : '');
+          if (!documentId) throw fail('UUID_GENERATOR_REQUIRED');
+          document = { id: documentId, ownerId: '', propertyId: propertyId, scope: 'PROPIEDAD',
+            tipo: tipo, etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '',
+            driveFileId: '', verified: false, receivedAt: '', receivedBy: '' };
+          properties.appendDocument(document);
+        }
+        if (document.estado === 'Recibido' && document.verified === true) throw fail('DOCUMENT_ALREADY_VERIFIED');
+        if (document.estado === 'En revisión' && document.driveFileId && drive.isAccessible(document.driveFileId)) {
+          return { ok: true, status: 'RECEIVED', documentId: document.id,
+            driveFileId: document.driveFileId, url: drive.getFileUrl(document.driveFileId), verified: false, reused: true };
+        }
+        var uploaded = drive.findPropertyDocument(propertyId, document.id, juridicoId, operationId);
+        var reused = !!uploaded;
+        if (!uploaded) {
+          uploaded = drive.createPropertyDocument({
+            name: property.key + ' - ' + tipo + ' - ' + originalName,
+            parentId: juridicoId, propertyId: propertyId, documentId: document.id,
+            operationId: operationId, env: 'TEST'
+          }, blob);
+        }
+        if (!uploaded || !uploaded.id || !drive.isAccessible(uploaded.id)) throw fail('DOCUMENT_FILE_NOT_ACCESSIBLE');
+        var receivedAt = clock.now();
+        var auditDocument = clone(document);
+        auditDocument.driveFileId = uploaded.id;
+        var event = verificationAudit(property, auditDocument, operationId, email, 'DOCUMENTO_RECIBIDO', 'OK', '');
+        var saved = properties.updateDocumentAndAppendAudit(document.id, {
+          driveFileId: uploaded.id, estado: 'En revisión', detalle: '', verified: false,
+          receivedAt: receivedAt, receivedBy: email
+        }, event);
+        if (!saved) throw fail('PROPERTY_DOCUMENT_NOT_REGISTERED');
+        return { ok: true, status: 'RECEIVED', documentId: document.id,
+          driveFileId: uploaded.id, url: uploaded.webViewLink || drive.getFileUrl(uploaded.id), verified: false, reused: reused };
+      });
+    }
+    function verificationAudit(property, document, operationId, email, eventName, result, detail) {
+      return {
+        fecha: clock.now(), entorno: 'TEST', evento: eventName, operationId: operationId,
+        usuario: email, claveBase: property.baseKey || property.key, claveAsignada: property.key,
+        idInterno: property.id, resultado: result,
+        detalle: { documentId: document.id, tipo: document.tipo, driveFileId: document.driveFileId || '', detalle: detail || '' }
+      };
+    }
+    function verifyPropertyDocument(request) {
+      var email = authorize();
+      request = request && typeof request === 'object' ? request : {};
+      var propertyId = String(request.propertyId || '');
+      var documentId = String(request.documentId || '');
+      var operationId = String(request.operationId || '');
+      if (!/^[A-Za-z0-9_-]{10,}$/.test(propertyId) || !/^[A-Za-z0-9_-]{10,}$/.test(documentId)) throw fail('INVALID_IDENTIFIER');
+      if (!validOperationId(operationId)) throw fail('INVALID_OPERATION_ID');
+      return lock.withLock(15000, function () {
+        var property = properties.findById(propertyId);
+        if (!property) throw fail('PROPERTY_NOT_FOUND');
+        var matches = (properties.listDocuments(propertyId) || []).filter(function (document) {
+          return document.id === documentId && document.scope === 'PROPIEDAD' && document.propertyId === propertyId;
+        });
+        if (matches.length !== 1) throw fail(matches.length ? 'PROPERTY_DOCUMENT_NOT_UNIQUE' : 'PROPERTY_DOCUMENT_NOT_REGISTERED');
+        var document = matches[0];
+        if (document.estado === 'Recibido' && document.verified === true) {
+          var current = calculateExpedienteStatus(propertyId);
+          return { ok: true, status: 'VERIFIED', alreadyVerified: true, expediente: current.expediente };
+        }
+        if (document.estado !== 'En revisión' || !document.driveFileId) throw fail('DOCUMENT_NOT_READY_FOR_VERIFICATION');
+        if (!drive.isAccessible(document.driveFileId)) throw fail('DOCUMENT_FILE_NOT_ACCESSIBLE');
+        var event = verificationAudit(property, document, operationId, email, 'DOCUMENTO_VERIFICADO', 'OK', '');
+        var saved = properties.updateDocumentAndAppendAudit(document.id, { estado: 'Recibido', verified: true }, event);
+        if (!saved) throw fail('PROPERTY_DOCUMENT_NOT_REGISTERED');
+        var status = calculateExpedienteStatus(propertyId);
+        return { ok: true, status: 'VERIFIED', alreadyVerified: false, expediente: status.expediente };
+      });
+    }
+    function rejectPropertyDocument(request) {
+      var email = authorize();
+      request = request && typeof request === 'object' ? request : {};
+      var propertyId = String(request.propertyId || '');
+      var documentId = String(request.documentId || '');
+      var operationId = String(request.operationId || '');
+      var reason = typeof request.reason === 'string' ? request.reason.trim() : '';
+      if (!/^[A-Za-z0-9_-]{10,}$/.test(propertyId) || !/^[A-Za-z0-9_-]{10,}$/.test(documentId)) throw fail('INVALID_IDENTIFIER');
+      if (!validOperationId(operationId)) throw fail('INVALID_OPERATION_ID');
+      if (reason.length < 5 || reason.length > 300) throw fail('DOCUMENT_REJECTION_REASON_REQUIRED');
+      return lock.withLock(15000, function () {
+        var property = properties.findById(propertyId);
+        if (!property) throw fail('PROPERTY_NOT_FOUND');
+        var matches = (properties.listDocuments(propertyId) || []).filter(function (document) {
+          return document.id === documentId && document.scope === 'PROPIEDAD' && document.propertyId === propertyId;
+        });
+        if (matches.length !== 1) throw fail(matches.length ? 'PROPERTY_DOCUMENT_NOT_UNIQUE' : 'PROPERTY_DOCUMENT_NOT_REGISTERED');
+        var document = matches[0];
+        if (document.estado === 'Rechazado') return { ok: true, status: 'REJECTED', alreadyRejected: true, expediente: property.expediente };
+        if (document.estado !== 'En revisión' || !document.driveFileId) throw fail('DOCUMENT_NOT_READY_FOR_REVIEW');
+        if (!drive.isAccessible(document.driveFileId)) throw fail('DOCUMENT_FILE_NOT_ACCESSIBLE');
+        var safeReason = reason.replace(/[\u0000-\u001f]/g, ' ').slice(0, 300);
+        var event = verificationAudit(property, document, operationId, email, 'DOCUMENTO_RECHAZADO', 'REJECTED', '');
+        var saved = properties.updateDocumentAndAppendAudit(document.id,
+          { estado: 'Rechazado', verified: false, detalle: safeReason }, event);
+        if (!saved) throw fail('PROPERTY_DOCUMENT_NOT_REGISTERED');
+        var status = calculateExpedienteStatus(propertyId);
+        return { ok: true, status: 'REJECTED', alreadyRejected: false, expediente: status.expediente };
+      });
     }
     function ensureOptionalFolder(propertyId, role, operationId) {
       authorize();
@@ -167,6 +321,8 @@ var DocumentLifecycleService = (function () {
       return lock.withLock(15000, function () { return calculateExpedienteStatus(propertyId); });
     }
     return Object.freeze({ findPropertyByKey: findPropertyByKey, ensure: ensure,
+      receivePropertyDocument: receivePropertyDocument, verifyPropertyDocument: verifyPropertyDocument,
+      rejectPropertyDocument: rejectPropertyDocument,
       ensureOptionalFolder: ensureOptionalFolder, expedienteStatus: expedienteStatus });
   }
   return Object.freeze({ create: create });

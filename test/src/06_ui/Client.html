@@ -521,11 +521,91 @@
       container.appendChild(area);
     }
 
+    function renderOptionalContentFolders(container, property) {
+      var area = document.createElement('section');
+      area.className = 'notice';
+      var heading = document.createElement('h3');
+      heading.textContent = 'Contenido de Información General';
+      area.appendChild(heading);
+      var note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = 'Crea cada subcarpeta cuando vayas a agregar ese tipo de contenido. No son requisitos para completar el expediente.';
+      area.appendChild(note);
+      var roles = [
+        { role: 'FOTOGRAFIAS', name: 'Fotografías' },
+        { role: 'VIDEOS', name: 'Videos' },
+        { role: 'DESCRIPCION', name: 'Descripción' }
+      ];
+      property.folderIds = property.folderIds || { version: 1, rootId: '', folders: {} };
+      property.folderIds.folders = property.folderIds.folders || {};
+      roles.forEach(function (item) {
+        var row = document.createElement('div');
+        row.className = 'owner-card';
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        var status = document.createElement('span');
+        status.className = 'muted';
+        function showFolder(id) {
+          button.disabled = true;
+          button.textContent = item.name + ' lista';
+          status.textContent = ' ';
+          status.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(id), 'Abrir carpeta'));
+        }
+        if (property.folderIds.folders[item.role]) {
+          showFolder(property.folderIds.folders[item.role]);
+        } else {
+          button.textContent = 'Crear carpeta ' + item.name;
+          button.addEventListener('click', function () {
+            button.disabled = true;
+            status.textContent = ' Preparando carpeta…';
+            google.script.run.withSuccessHandler(function (response) {
+              if (!response || response.error || !response.folderId) {
+                button.disabled = false;
+                status.className = 'bad';
+                status.textContent = ' ' + ((response && response.error) || 'No se pudo preparar la carpeta.');
+                return;
+              }
+              property.folderIds.folders[item.role] = response.folderId;
+              showFolder(response.folderId);
+            }).withFailureHandler(function (error) {
+              button.disabled = false;
+              status.className = 'bad';
+              status.textContent = ' Error: ' + (error && error.message ? error.message : error);
+            }).api_ensurePropertySubfolder({ propertyId: property.id, role: item.role, operationId: newUuid() });
+          });
+        }
+        row.appendChild(button);
+        row.appendChild(status);
+        area.appendChild(row);
+      });
+      container.appendChild(area);
+    }
+
     function renderFolderPreparation(box, registration) {
       var area = document.createElement('div');
       area.className = 'notice';
       var note = document.createElement('p');
       note.className = 'muted';
+      var existingFolders = registration.folderIds;
+      var alreadyPrepared = existingFolders && existingFolders.version === 1 && existingFolders.rootId &&
+        existingFolders.folders && existingFolders.folders.JURIDICO && existingFolders.folders.INFORMACION_GENERAL;
+      if (alreadyPrepared) {
+        note.textContent = 'Estructura TEST ya preparada. Puedes continuar con la carga y revisión de documentos; el expediente conserva su estado actual.';
+        area.appendChild(note);
+        var existingResult = document.createElement('div');
+        existingResult.className = 'ok';
+        existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.rootId), 'Carpeta de propiedad'));
+        existingResult.appendChild(document.createTextNode(' · '));
+        existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.folders.JURIDICO), 'Jurídico'));
+        existingResult.appendChild(document.createTextNode(' · '));
+        existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.folders.INFORMACION_GENERAL), 'Información General'));
+        area.appendChild(existingResult);
+        renderPropertyDocumentUploads(area, registration);
+        renderOptionalContentFolders(area, registration);
+        box.appendChild(area);
+        return;
+      }
       note.textContent = 'La propiedad quedó registrada. Puedes preparar su carpeta TEST ahora; esto no carga documentos ni cambia el expediente a Completo.';
       area.appendChild(note);
       var button = document.createElement('button');
@@ -554,11 +634,15 @@
             result.className = 'ok';
             result.textContent = 'Estructura lista. El expediente permanece Incompleto hasta recibir y verificar todos los documentos obligatorios.';
             var folders = response.folderIds.folders || {};
+            registration.folderIds = response.folderIds;
             if (response.folderIds.rootId) result.appendChild(document.createTextNode(' '));
             if (response.folderIds.rootId) result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(response.folderIds.rootId), 'Carpeta de propiedad'));
             if (folders.JURIDICO) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.JURIDICO), 'Jurídico')); }
             if (folders.INFORMACION_GENERAL) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.INFORMACION_GENERAL), 'Información General')); }
-            if (box.id === 'document-lookup-result') renderPropertyDocumentUploads(result, registration);
+            if (box.id === 'document-lookup-result') {
+              renderPropertyDocumentUploads(result, registration);
+              renderOptionalContentFolders(result, registration);
+            }
             loadStatus();
           })
           .withFailureHandler(function (error) {

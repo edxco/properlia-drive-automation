@@ -96,6 +96,10 @@ var DocumentLifecycleService = (function () {
       if (matches.length > 1) throw fail('PROPERTY_KEY_NOT_UNIQUE');
       if (!matches.length) return { found: false };
       var property = matches[0];
+      var folderIds = property.folderIds || {};
+      if (typeof folderIds === 'string' && folderIds) {
+        try { folderIds = JSON.parse(folderIds); } catch (e) { folderIds = {}; }
+      }
       var documentSummary = (properties.listDocuments(property.id) || []).filter(function (document) {
         return (document.scope || 'PROPIETARIO') === 'PROPIEDAD' && document.propertyId === property.id &&
           PROPERTY_DOCUMENT_TYPES.indexOf(document.tipo) !== -1;
@@ -107,6 +111,7 @@ var DocumentLifecycleService = (function () {
       });
       return { found: true, property: {
         id: property.id, key: property.key, titulo: property.titulo || '', expediente: property.expediente || 'Incompleto',
+        folderIds: folderIds && folderIds.version === 1 ? clone(folderIds) : null,
         documentos: documentSummary
       } };
     }
@@ -267,8 +272,17 @@ var DocumentLifecycleService = (function () {
         if (!current || current.version !== 1 || !current.rootId) throw fail('PROPERTY_STRUCTURE_NOT_READY');
         current = clone(current);
         current.folders = current.folders || {};
+        var informationGeneralId = current.folders.INFORMACION_GENERAL;
+        if (!informationGeneralId) {
+          informationGeneralId = drive.ensureFolder({
+            parentId: current.rootId, name: 'Información General', role: 'INFORMACION_GENERAL',
+            propertyId: property.id, key: property.key, operationId: operationId, env: 'TEST'
+          });
+          current.folders.INFORMACION_GENERAL = informationGeneralId;
+          persist(property, current);
+        }
         var folderId = drive.ensureFolder({
-            parentId: current.rootId, name: OPTIONAL_FOLDERS[role], role: role,
+            parentId: informationGeneralId, name: OPTIONAL_FOLDERS[role], role: role,
             propertyId: property.id, key: property.key, operationId: operationId, env: 'TEST'
           });
         if (current.folders[role] !== folderId) {

@@ -54,6 +54,14 @@ function api_ensurePropertyFolders(request) {
   });
 }
 
+/** Busca una clave institucional exacta para continuar un expediente existente. */
+function api_findPropertyForDocuments(key) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    return DocumentLifecycleFactory.create().findPropertyByKey(String(key || ''));
+  });
+}
+
 /** Crea bajo demanda una subcarpeta de contenido aprobada. */
 function api_ensurePropertySubfolder(request) {
   return safe_(function () {

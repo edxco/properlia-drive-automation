@@ -26,7 +26,7 @@ El alta crea filas pendientes para los documentos obligatorios de propietario y 
 
 El alta inicial siempre deja `expediente=Incompleto`. `expedienteStatus` solo devuelve `Completo` si hay al menos un propietario, la estructura base existe y es accesible, y todos los documentos obligatorios aplicables tienen estado Recibido, `verified=true`, `driveFileId` y acceso comprobable. Los documentos opcionales nunca bloquean Completo. Las referencias históricas en `archivo` se preservan pero no sirven por sí solas como evidencia de acceso; deben resolverse y verificarse antes de migrar a `driveFileId`.
 
-La fábrica `DocumentLifecycleFactory` valida identidad y recursos TEST antes de ensamblar los adaptadores. Se exponen endpoints protegidos para preparar estructura, crear una subcarpeta opcional y recalcular el estado. Después del alta, la UI ofrece preparar la estructura base con confirmación explícita; no crea carpetas automáticamente. Las subcarpetas opcionales aún no se ofrecen en UI. Las pruebas usan dobles y no se ejecutaron operaciones externas.
+La fábrica `DocumentLifecycleFactory` valida identidad y recursos TEST antes de ensamblar los adaptadores. Se exponen endpoints protegidos para buscar por clave, preparar estructura, crear una subcarpeta opcional y recalcular el estado. La UI permite continuar un expediente existente por clave institucional y preparar la estructura base con confirmación explícita. La búsqueda devuelve solo ID, clave, título y estado. No crea carpetas automáticamente. Las subcarpetas opcionales aún no se ofrecen en UI. Las pruebas usan dobles y no se ejecutaron operaciones externas.
 
 ## `folderIds` v1
 

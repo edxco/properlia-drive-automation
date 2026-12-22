@@ -230,6 +230,11 @@ var CentralRegistryRepository = (function () {
         var matches = findProperty_(function (property) { return property.id === id; });
         return matches.length ? matches[0] : null;
       },
+      findByKey: function (key) {
+        if (typeof key !== 'string' || !key.trim()) return [];
+        var exact = key.trim();
+        return findProperty_(function (property) { return property.key === exact; });
+      },
       findByOperationId: function (operationId) {
         if (!operationId) return null;
         var matches = findProperty_(function (property) { return property.operationId === operationId; });

@@ -10,7 +10,7 @@ const OID = '22222222-2222-4222-8222-222222222222';
 
 function setup(options = {}) {
   const property = {
-    id: PID, key: 'PR-LV-CASA-CHL', updatedAt: '', folderIds: '',
+    id: PID, key: 'PR-LV-CASA-CHL', titulo: 'Casa de prueba', expediente: 'Incompleto', updatedAt: '', folderIds: '',
     linkJuridico: '', linkComercial: '', expediente: 'Incompleto'
   };
   const owners = options.owners || [{ id: OID, estadoCivil: 'Soltero(a)' }];
@@ -18,6 +18,7 @@ function setup(options = {}) {
   const rows = { [PID]: property };
   const properties = {
     findById: (id) => rows[id] || null,
+    findByKey: (key) => Object.values(rows).filter((p) => p.key === key),
     updateById: (id, changes) => Object.assign(rows[id], changes),
     listOwners: () => owners,
     listDocuments: () => records
@@ -57,6 +58,17 @@ test('ensure crea la estructura base idempotentemente y persiste folderIds y enl
   assert.equal(s.rows[PID].folderIds.version, 1);
   assert.equal(s.rows[PID].linkJuridico, `https://drive.google.test/folders/${first.folderIds.folders.JURIDICO}`);
   assert.equal(s.rows[PID].linkComercial, `https://drive.google.test/folders/${first.folderIds.folders.INFORMACION_GENERAL}`);
+});
+
+test('busca por clave institucional y devuelve solo datos necesarios para preparar el expediente', () => {
+  const s = setup();
+  const result = s.service.findPropertyByKey(' pr-lv-casa-chl ');
+  assert.equal(result.found, true);
+  assert.equal(result.property.id, PID);
+  assert.equal(result.property.key, 'PR-LV-CASA-CHL');
+  assert.equal(result.property.titulo, 'Casa de prueba');
+  assert.equal(Object.hasOwn(result.property, 'direccion'), false);
+  assert.equal(s.service.findPropertyByKey('PR-NO-EXISTE').found, false);
 });
 
 test('las subcarpetas de contenido solo se crean al solicitarlas y no se duplican', () => {

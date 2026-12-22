@@ -13,6 +13,7 @@ var DocumentLifecycleService = (function () {
   var OWNER_REQUIRED = Object.freeze(['Identificación oficial', 'Comprobante de domicilio', 'CURP']);
   var PROPERTY_REQUIRED = Object.freeze(['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano']);
   var OPTIONAL_PROPERTY = Object.freeze(['Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento']);
+  var PROPERTY_DOCUMENT_TYPES = PROPERTY_REQUIRED.concat(OPTIONAL_PROPERTY);
   var MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
   var PROPERTY_DOCUMENT_MIME_TYPES = Object.freeze(['application/pdf', 'image/jpeg', 'image/png']);
 
@@ -97,7 +98,7 @@ var DocumentLifecycleService = (function () {
       var property = matches[0];
       var documentSummary = (properties.listDocuments(property.id) || []).filter(function (document) {
         return (document.scope || 'PROPIETARIO') === 'PROPIEDAD' && document.propertyId === property.id &&
-          PROPERTY_REQUIRED.indexOf(document.tipo) !== -1;
+          PROPERTY_DOCUMENT_TYPES.indexOf(document.tipo) !== -1;
       }).map(function (document) {
         var accessible = document.driveFileId && drive.isAccessible(document.driveFileId);
         return { id: document.id, tipo: document.tipo, estado: document.estado || 'Pendiente',
@@ -118,7 +119,7 @@ var DocumentLifecycleService = (function () {
       var blob = form.file;
       if (!propertyId || !/^[A-Za-z0-9_-]{10,}$/.test(propertyId)) throw fail('INVALID_IDENTIFIER');
       if (!validOperationId(operationId)) throw fail('INVALID_OPERATION_ID');
-      if (PROPERTY_REQUIRED.indexOf(tipo) === -1) throw fail('PROPERTY_DOCUMENT_TYPE_INVALID');
+      if (PROPERTY_DOCUMENT_TYPES.indexOf(tipo) === -1) throw fail('PROPERTY_DOCUMENT_TYPE_INVALID');
       if (!blob || typeof blob.getBytes !== 'function' || typeof blob.getName !== 'function' ||
           typeof blob.getContentType !== 'function') throw fail('DOCUMENT_FILE_REQUIRED');
       var mimeType = String(blob.getContentType() || '').toLowerCase();

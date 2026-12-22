@@ -167,6 +167,19 @@ test('crea una sola fila documental para propiedades históricas cuando falta el
   assert.equal(s.records[0].estado, 'En revisión');
 });
 
+test('permite cargar el opcional Factura complemento sin volverlo requisito de Completo', () => {
+  const s = setup({ folderIds: { version: 1, rootId: 'root-folder-id', folders: { JURIDICO: 'juridico-folder-id' } },
+    accessibleFiles: ['juridico-folder-id'] });
+  const result = s.service.receivePropertyDocument({ propertyId: PID, tipo: 'Factura complemento', operationId: OP,
+    file: { getName: () => 'factura.pdf', getContentType: () => 'application/pdf', getBytes: () => [1] } });
+  assert.equal(result.status, 'RECEIVED');
+  assert.equal(s.records[0].tipo, 'Factura complemento');
+  assert.equal(s.records[0].estado, 'En revisión');
+  const status = s.service.expedienteStatus(PID);
+  assert.equal(status.expediente, 'Incompleto');
+  assert.equal(status.optionalPropertyDocuments.includes('Factura complemento'), true);
+});
+
 test('reintento de carga reutiliza el archivo si falló la escritura del Registro', () => {
   const doc = { id: '44444444-4444-4444-8444-444444444444', ownerId: '', propertyId: PID,
     scope: 'PROPIEDAD', tipo: 'Plano', estado: 'Pendiente', archivo: '', driveFileId: '', verified: false };

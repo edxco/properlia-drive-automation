@@ -402,13 +402,20 @@
       var area = document.createElement('section');
       area.className = 'notice';
       var heading = document.createElement('h3');
-      heading.textContent = 'Cargar documentos obligatorios en Jurídico';
+      heading.textContent = 'Cargar documentos de propiedad en Jurídico';
       area.appendChild(heading);
       var note = document.createElement('p');
       note.className = 'muted';
-      note.textContent = 'Se aceptan PDF, JPG y PNG de hasta 15 MB. Todo archivo nuevo queda En revisión. Cualquier registrador autorizado puede verificarlo o rechazarlo con un motivo.';
+      note.textContent = 'Obligatorios: Contrato de servicio, Predial, Recibo de luz, Escrituras y Plano. Opcionales: Agua de no adeudo, Alineamiento y número oficial, y Factura complemento. Se aceptan PDF, JPG y PNG de hasta 15 MB. Cualquier registrador autorizado puede verificar o rechazar un archivo.';
       area.appendChild(note);
-      ['Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'].forEach(function (tipo) {
+      var documentTypes = [
+        { tipo: 'Contrato de servicio', optional: false }, { tipo: 'Predial', optional: false },
+        { tipo: 'Recibo de luz', optional: false }, { tipo: 'Escrituras', optional: false },
+        { tipo: 'Plano', optional: false }, { tipo: 'Agua de no adeudo', optional: true },
+        { tipo: 'Alineamiento y número oficial', optional: true }, { tipo: 'Factura complemento', optional: true }
+      ];
+      documentTypes.forEach(function (item) {
+        var tipo = item.tipo;
         var existing = (property.documentos || []).filter(function (item) { return item.tipo === tipo; })[0] || {};
         var form = document.createElement('form');
         form.className = 'owner-card';
@@ -416,7 +423,7 @@
         var documentType = document.createElement('input'); documentType.type = 'hidden'; documentType.name = 'tipo'; documentType.value = tipo;
         var operation = document.createElement('input'); operation.type = 'hidden'; operation.name = 'operationId'; operation.value = newUuid();
         form.appendChild(propertyId); form.appendChild(documentType); form.appendChild(operation);
-        var label = document.createElement('label'); label.textContent = tipo;
+        var label = document.createElement('label'); label.textContent = tipo + (item.optional ? ' (opcional)' : ' (obligatorio)');
         var file = document.createElement('input'); file.type = 'file'; file.name = 'file';
         file.accept = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'; file.required = true;
         label.appendChild(file); form.appendChild(label);

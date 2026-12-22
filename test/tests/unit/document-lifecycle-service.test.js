@@ -56,7 +56,13 @@ function setup(options = {}) {
     getUrl: (id) => `https://drive.google.test/folders/${id}`,
     getFileUrl: (id) => `https://drive.google.test/file/${id}`,
     isAccessible: (id) => accessible.has(id),
-    findPropertyDocument: (propertyId, documentId, parentId, operationId) => files.get(`${propertyId}:${documentId}:${parentId}:${operationId}`) || null,
+    findPropertyDocument: (propertyId, documentId, parentId, operationId) => {
+      if (operationId) return files.get(`${propertyId}:${documentId}:${parentId}:${operationId}`) || null;
+      const prefix = `${propertyId}:${documentId}:${parentId}:`;
+      const matches = Array.from(files.entries()).filter(([key]) => key.indexOf(prefix) === 0);
+      if (matches.length > 1) throw Object.assign(new Error('duplicate test file'), { code: 'DUPLICATE_DOCUMENT_FILE_MATCH' });
+      return matches.length ? matches[0][1] : null;
+    },
     createPropertyDocument: (spec) => {
       const file = { id: `uploaded-${files.size + 1}`, webViewLink: `https://drive.google.test/file/uploaded-${files.size + 1}` };
       files.set(`${spec.propertyId}:${spec.documentId}:${spec.parentId}:${spec.operationId}`, file);
@@ -170,7 +176,7 @@ test('reintento de carga reutiliza el archivo si falló la escritura del Registr
   const request = { propertyId: PID, tipo: 'Plano', operationId: OP,
     file: { getName: () => 'plano.pdf', getContentType: () => 'application/pdf', getBytes: () => [1] } };
   assert.throws(() => s.service.receivePropertyDocument(request), /sheet update failed/);
-  const result = s.service.receivePropertyDocument(request);
+  const result = s.service.receivePropertyDocument({ ...request, operationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' });
   assert.equal(result.status, 'RECEIVED');
   assert.equal(result.reused, true);
   assert.equal(s.files.size, 1);

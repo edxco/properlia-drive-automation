@@ -161,6 +161,10 @@ var DocumentLifecycleService = (function () {
             driveFileId: document.driveFileId, url: drive.getFileUrl(document.driveFileId), verified: false, reused: true };
         }
         var uploaded = drive.findPropertyDocument(propertyId, document.id, juridicoId, operationId);
+        if (!uploaded && document.estado === 'Pendiente') {
+          // Recover an upload whose Drive create succeeded before the browser was restarted.
+          uploaded = drive.findPropertyDocument(propertyId, document.id, juridicoId);
+        }
         var reused = !!uploaded;
         if (!uploaded) {
           uploaded = drive.createPropertyDocument({

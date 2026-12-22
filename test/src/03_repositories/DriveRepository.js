@@ -69,16 +69,17 @@ var DriveRepository = (function () {
 
   /** Reuses an upload left by a partial retry, keyed to its Documentos row. */
   function findPropertyDocument(propertyId, documentId, parentId, operationId) {
-    if (!propertyId || !documentId || !parentId || !operationId) throw codedError_('INVALID_DOCUMENT_FILE_SPEC');
-    var query = [
+    if (!propertyId || !documentId || !parentId) throw codedError_('INVALID_DOCUMENT_FILE_SPEC');
+    var clauses = [
       "'" + escapeQuery_(parentId) + "' in parents",
       "appProperties has { key='properliaApp' and value='" + escapeQuery_(CONSTANTS.APP_TAG) + "' }",
       "appProperties has { key='properliaEnv' and value='TEST' }",
       "appProperties has { key='properliaPropertyId' and value='" + escapeQuery_(propertyId) + "' }",
-      "appProperties has { key='properliaDocumentId' and value='" + escapeQuery_(documentId) + "' }",
-      "appProperties has { key='properliaOperationId' and value='" + escapeQuery_(operationId) + "' }",
-      'trashed = false'
-    ].join(' and ');
+      "appProperties has { key='properliaDocumentId' and value='" + escapeQuery_(documentId) + "' }"
+    ];
+    if (operationId) clauses.push("appProperties has { key='properliaOperationId' and value='" + escapeQuery_(operationId) + "' }");
+    clauses.push('trashed = false');
+    var query = clauses.join(' and ');
     var response = Drive.Files.list({ q: query, pageSize: 10, fields: 'files(id,name,mimeType,parents,appProperties,webViewLink)' });
     var matches = response && response.files ? response.files : [];
     if (matches.length > 1) throw codedError_('DUPLICATE_DOCUMENT_FILE_MATCH', 'Hay más de un archivo TEST vinculado al mismo documento.');
@@ -87,7 +88,7 @@ var DriveRepository = (function () {
     var app = file.appProperties || {};
     if (!file.id || app.properliaApp !== CONSTANTS.APP_TAG || app.properliaEnv !== 'TEST' ||
         app.properliaPropertyId !== propertyId || app.properliaDocumentId !== documentId ||
-        app.properliaOperationId !== operationId ||
+        (operationId && app.properliaOperationId !== operationId) || !app.properliaOperationId ||
         (file.parents || []).indexOf(parentId) === -1) {
       throw codedError_('UNMANAGED_DOCUMENT_FILE_CONFLICT', 'El archivo encontrado no coincide con los metadatos de Properlia TEST.');
     }

@@ -6,6 +6,7 @@
     var currentPreview = null;
     var previewSnapshot = '';
     var operationId = newUuid();
+    var folderOperationId = null;
     var ownerCount = 0;
     var submitting = false;
 
@@ -366,6 +367,7 @@
         box.appendChild(title);
         var key = document.createElement('p'); key.textContent = 'Clave institucional: ' + r.key; key.className = 'key'; box.appendChild(key);
         var detail = document.createElement('p'); detail.textContent = 'ID interno: ' + r.id + ' · Expediente: ' + r.expediente; box.appendChild(detail);
+        renderFolderPreparation(box, r);
       } else {
         var title = document.createElement('p'); title.className = 'bad';
         title.textContent = 'El registro no se completó. Revisa el detalle y vuelve a consultar antes de reintentar.';
@@ -376,6 +378,58 @@
           var note = document.createElement('p'); note.className = 'muted'; note.textContent = 'Conserva la misma información y operationId al reintentar. Ejecuta de nuevo la vista previa solo si cambiaste los datos.'; box.appendChild(note);
         }
       }
+    }
+
+    function renderFolderPreparation(box, registration) {
+      var area = document.createElement('div');
+      area.className = 'notice';
+      var note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = 'La propiedad quedó registrada. Puedes preparar su carpeta TEST ahora; esto no carga documentos ni cambia el expediente a Completo.';
+      area.appendChild(note);
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = 'Preparar estructura documental';
+      var result = document.createElement('div');
+      result.className = 'muted';
+      button.addEventListener('click', function () {
+        if (!window.confirm('Se preparará la carpeta de ' + registration.key + ' dentro de la carpeta autorizada de TEST. ¿Continuar?')) return;
+        folderOperationId = folderOperationId || newUuid();
+        button.disabled = true;
+        button.textContent = 'Preparando estructura…';
+        result.textContent = 'Creando o recuperando la estructura TEST…';
+        google.script.run
+          .withSuccessHandler(function (response) {
+            if (!response || response.error || !response.folderIds) {
+              button.disabled = false;
+              button.textContent = 'Reintentar preparación';
+              result.className = 'bad';
+              result.textContent = (response && response.error) || 'No se pudo confirmar la estructura.';
+              return;
+            }
+            folderOperationId = null;
+            button.textContent = 'Estructura preparada';
+            result.className = 'ok';
+            result.textContent = 'Estructura lista. El expediente permanece Incompleto hasta recibir y verificar todos los documentos obligatorios.';
+            var folders = response.folderIds.folders || {};
+            if (response.folderIds.rootId) result.appendChild(document.createTextNode(' '));
+            if (response.folderIds.rootId) result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(response.folderIds.rootId), 'Carpeta de propiedad'));
+            if (folders.JURIDICO) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.JURIDICO), 'Jurídico')); }
+            if (folders.INFORMACION_GENERAL) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.INFORMACION_GENERAL), 'Información General')); }
+            loadStatus();
+          })
+          .withFailureHandler(function (error) {
+            button.disabled = false;
+            button.textContent = 'Reintentar preparación';
+            result.className = 'bad';
+            result.textContent = 'Error: ' + (error && error.message ? error.message : error);
+          })
+          .api_ensurePropertyFolders({ propertyId: registration.id, operationId: folderOperationId });
+      });
+      area.appendChild(button);
+      area.appendChild(result);
+      box.appendChild(area);
     }
 
     $('refresh').addEventListener('click', loadStatus);

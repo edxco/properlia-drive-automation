@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { loadGas } = require('../helpers/gas-loader');
 
 function setup(authorized = true) {
@@ -33,4 +36,11 @@ test('endpoints documentales deniegan la acción si el usuario no está autoriza
   const s = setup(false);
   assert.equal(s.ctx.api_ensurePropertyFolders({ propertyId: 'property-1' }).code, 'ACCESS_DENIED');
   assert.equal(s.calls.length, 0);
+});
+
+test('el cliente de la preparación documental conserva sintaxis válida', () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../../src/06_ui/Client.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/i);
+  assert.ok(script);
+  assert.doesNotThrow(() => new vm.Script(script[1], { filename: 'Client.html' }));
 });

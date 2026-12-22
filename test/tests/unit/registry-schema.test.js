@@ -151,10 +151,7 @@ test('expone el catálogo aprobado de documentos de propiedad sin mutarlo', () =
   assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.optional), [
     'Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento'
   ]);
-  assert.equal(
-    Schema.PROPERTY_DOCUMENT_CATALOG.applicability['Factura complemento'],
-    'Aplica para propiedades escrituradas después de 2014.'
-  );
+  assert.equal(Schema.PROPERTY_DOCUMENT_CATALOG.applicability, undefined);
   assert.ok(Object.isFrozen(Schema.PROPERTY_DOCUMENT_CATALOG));
   assert.ok(Object.isFrozen(Schema.PROPERTY_DOCUMENT_CATALOG.required));
 });

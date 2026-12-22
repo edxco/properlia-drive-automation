@@ -119,8 +119,10 @@ test('registro disponible crea propiedad, propietario, documentos pendientes y a
   assert.equal(snapshot.properties[0].precio, 3150000);
   assert.equal(snapshot.properties[0].moneda, 'MXN');
   assert.equal(snapshot.owners.length, 1);
-  assert.equal(snapshot.documents.length, 3);
-  assert.deepEqual(snapshot.documents.map((d) => d.tipo).sort(), ['CURP', 'Comprobante de domicilio', 'Identificación oficial'].sort());
+  assert.equal(snapshot.documents.length, 8);
+  assert.deepEqual(snapshot.documents.filter((d) => d.scope === 'PROPIETARIO').map((d) => d.tipo).sort(), ['CURP', 'Comprobante de domicilio', 'Identificación oficial'].sort());
+  assert.deepEqual(snapshot.documents.filter((d) => d.scope === 'PROPIEDAD').map((d) => d.tipo).sort(), ['Contrato de servicio', 'Escrituras', 'Plano', 'Predial', 'Recibo de luz'].sort());
+  assert.ok(snapshot.documents.every((d) => d.propertyId === snapshot.properties[0].id));
   assert.ok(snapshot.documents.every((d) => d.estado === 'Pendiente'));
   assert.equal(snapshot.audit.length, 1);
   assert.equal(snapshot.audit[0].evento, 'REGISTRO_CREADO');
@@ -132,7 +134,7 @@ test('propietario casado o viudo recibe acta de matrimonio requerida', () => {
     const s = setup();
     const r = s.service.submitRegistration({ operationId: OP, datos: validInput({ propietarios: [F.owner({ estadoCivil })] }) });
     const docs = s.repository.snapshot().documents;
-    assert.equal(r.documentCount, 4);
+    assert.equal(r.documentCount, 9);
     assert.ok(docs.some((d) => d.tipo === 'Acta de matrimonio' && d.estado === 'Pendiente'));
   }
 });
@@ -141,7 +143,7 @@ test('documentos opcionales y adicionales se agregan con etiqueta', () => {
   const s = setup();
   const r = s.service.submitRegistration({ operationId: OP, datos: validInput({ propietarios: [F.owner({ documentosOpcionales: ['Acta de nacimiento'], documentosAdicionales: ['Acta de defunción'] })] }) });
   const docs = s.repository.snapshot().documents;
-  assert.equal(r.documentCount, 5);
+  assert.equal(r.documentCount, 10);
   assert.ok(docs.some((d) => d.tipo === 'Acta de nacimiento'));
   assert.ok(docs.some((d) => d.tipo === 'Documento adicional' && d.etiqueta === 'Acta de defunción'));
 });
@@ -153,11 +155,11 @@ test('documento adicional sin etiqueta se rechaza antes del bloqueo', () => {
   assert.equal(s.lock.acquisitions, 0);
 });
 
-test('getExpedienteStatus solo devuelve Completo cuando todos los documentos requeridos fueron recibidos', () => {
+test('getExpedienteStatus conserva Incompleto hasta que se verifiquen estructura y acceso a Drive', () => {
   const s = setup();
   const pending = [{ tipo: 'CURP', estado: 'Pendiente' }, { tipo: 'Identificación oficial', estado: 'Recibido' }];
   assert.equal(s.service.getExpedienteStatus(pending), 'Incompleto');
-  assert.equal(s.service.getExpedienteStatus(pending.map((d) => ({ ...d, estado: 'Recibido' }))), 'Completo');
+  assert.equal(s.service.getExpedienteStatus(pending.map((d) => ({ ...d, estado: 'Recibido', verified: true, driveFileId: 'drive-file-id' }))), 'Incompleto');
 });
 
 // Duplicados, idempotencia y concurrencia

@@ -20,10 +20,7 @@ var RegistrySchema = (function () {
     optional: Object.freeze([
       'Agua de no adeudo', 'Alineamiento y número oficial',
       'Factura complemento'
-    ]),
-    applicability: Object.freeze({
-      'Factura complemento': 'Aplica para propiedades escrituradas después de 2014.'
-    })
+    ])
   });
   var FOLDER_IDS_VERSION = 1;
   var SHEETS = Object.freeze({

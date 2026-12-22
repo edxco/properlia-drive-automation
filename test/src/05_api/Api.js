@@ -45,6 +45,33 @@ function api_submitRegistration(request) {
   });
 }
 
+/** Crea/repara la estructura base de una propiedad registrada en el Registro Central TEST. */
+function api_ensurePropertyFolders(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().ensure(request.propertyId, request.operationId);
+  });
+}
+
+/** Crea bajo demanda una subcarpeta de contenido aprobada. */
+function api_ensurePropertySubfolder(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().ensureOptionalFolder(request.propertyId, request.role, request.operationId);
+  });
+}
+
+/** Recalcula y persiste el estado del expediente después de cambios documentales. */
+function api_refreshExpedienteStatus(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().expedienteStatus(request.propertyId);
+  });
+}
+
 /** Copia solo los campos esperados; descarta cualquier dato de identidad enviado por el cliente. */
 function sanitizeRequest_(request) {
   request = request && typeof request === 'object' ? request : {};

@@ -119,4 +119,19 @@ function authorization(existingKeys, overrides = {}) {
   };
 }
 
-module.exports = { USERS, POLICY, BASE, fakeUuid, owner, registrationInput, propertyRecord, SCENARIOS, authorization };
+function historicalOwnerDocument(overrides = {}) {
+  return {
+    id: fakeUuid(8001), ownerId: fakeUuid(8002), tipo: 'CURP', etiqueta: '', detalle: '',
+    estado: 'Pendiente', archivo: '', ...overrides
+  };
+}
+
+function folderIdsV1(overrides = {}) {
+  return {
+    version: 1, rootId: 'driveFolderRoot123',
+    folders: { JURIDICO: 'driveFolderLegal123', INFORMACION_GENERAL: 'driveFolderGeneral123' },
+    ...overrides
+  };
+}
+
+module.exports = { USERS, POLICY, BASE, fakeUuid, owner, registrationInput, propertyRecord, SCENARIOS, authorization, historicalOwnerDocument, folderIdsV1 };

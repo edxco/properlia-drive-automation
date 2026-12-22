@@ -12,6 +12,20 @@
  * - Las fechas se representan como texto ISO-8601.
  */
 var RegistrySchema = (function () {
+  var DOCUMENT_SCOPES = Object.freeze({ OWNER: 'PROPIETARIO', PROPERTY: 'PROPIEDAD' });
+  var PROPERTY_DOCUMENT_CATALOG = Object.freeze({
+    required: Object.freeze([
+      'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
+    ]),
+    optional: Object.freeze([
+      'Agua de no adeudo', 'Alineamiento y número oficial',
+      'Factura complemento'
+    ]),
+    applicability: Object.freeze({
+      'Factura complemento': 'Aplica para propiedades escrituradas después de 2014.'
+    })
+  });
+  var FOLDER_IDS_VERSION = 1;
   var SHEETS = Object.freeze({
     PROPIEDADES: 'Propiedades',
     PROPIETARIOS: 'Propietarios',
@@ -62,12 +76,16 @@ var RegistrySchema = (function () {
     }),
     Documentos: Object.freeze({
       fields: Object.freeze([
-        'id', 'ownerId', 'tipo', 'etiqueta', 'detalle', 'estado', 'archivo'
+        'id', 'ownerId', 'tipo', 'etiqueta', 'detalle', 'estado', 'archivo',
+        'scope', 'propertyId', 'driveFileId', 'verified', 'receivedAt', 'receivedBy'
       ]),
       headers: Object.freeze([
-        'ID de documento', 'ID de propietario', 'Tipo', 'Etiqueta', 'Detalle', 'Estado', 'Archivo'
+        'ID de documento', 'ID de propietario', 'Tipo', 'Etiqueta', 'Detalle', 'Estado', 'Archivo',
+        'Ámbito', 'ID de propiedad', 'ID de archivo Drive', 'Verificado', 'Fecha de recepción', 'Usuario receptor'
       ]),
-      required: Object.freeze(['id', 'ownerId', 'tipo', 'estado']),
+      // ownerId remains in its historical position and may be blank for PROPIEDAD.
+      // New rows must use scope; legacy rows without scope are interpreted as PROPIETARIO.
+      required: Object.freeze(['id', 'tipo', 'estado']),
       encoders: Object.freeze({}),
       decoders: Object.freeze({})
     }),
@@ -150,12 +168,84 @@ var RegistrySchema = (function () {
         if (value !== undefined && value !== null && value !== '' && (typeof value !== 'number' || !isFinite(value) || value < 0)) errors.push({ code: 'INVALID_FIELD_TYPE', field: field });
       });
       if (record.moneda !== undefined && record.moneda !== '' && record.moneda !== 'MXN') errors.push({ code: 'INVALID_FIELD_VALUE', field: 'moneda' });
+      var folderErrors = validateFolderIds(record.folderIds);
+      folderErrors.forEach(function (item) { errors.push(item); });
+    }
+    if (sheetName === SHEETS.DOCUMENTOS) {
+      var scope = record.scope || DOCUMENT_SCOPES.OWNER;
+      if (scope !== DOCUMENT_SCOPES.OWNER && scope !== DOCUMENT_SCOPES.PROPERTY) {
+        errors.push({ code: 'INVALID_FIELD_VALUE', field: 'scope' });
+      }
+      if (scope === DOCUMENT_SCOPES.OWNER && isBlank(record.ownerId)) {
+        errors.push({ code: 'REQUIRED_FIELD', field: 'ownerId' });
+      }
+      if (scope === DOCUMENT_SCOPES.PROPERTY && (isBlank(record.propertyId) || !isBlank(record.ownerId))) {
+        errors.push({ code: 'INVALID_DOCUMENT_SCOPE', field: 'propertyId' });
+      }
+      if (!isBlank(record.propertyId) && !isValidId(record.propertyId)) errors.push({ code: 'INVALID_IDENTIFIER', field: 'propertyId' });
+      if (!isBlank(record.ownerId) && !isValidId(record.ownerId)) errors.push({ code: 'INVALID_IDENTIFIER', field: 'ownerId' });
+      if (!isBlank(record.driveFileId) && !isValidId(record.driveFileId)) {
+        errors.push({ code: 'INVALID_IDENTIFIER', field: 'driveFileId' });
+      }
+      if (record.verified !== undefined && record.verified !== '' && typeof record.verified !== 'boolean') {
+        errors.push({ code: 'INVALID_FIELD_TYPE', field: 'verified' });
+      }
+      if (record.estado === 'Recibido') {
+        if (isBlank(record.driveFileId) && isBlank(record.archivo)) errors.push({ code: 'DOCUMENT_FILE_REQUIRED', field: 'archivo' });
+        if (record.verified !== true) errors.push({ code: 'DOCUMENT_NOT_VERIFIED', field: 'verified' });
+      }
     }
     if (sheetName === SHEETS.PROPIETARIOS &&
         (typeof record.order !== 'number' || !isFinite(record.order) || record.order < 1)) {
       errors.push({ code: 'INVALID_FIELD_TYPE', field: 'order' });
     }
     return { ok: errors.length === 0, errors: errors };
+  }
+
+  function isValidId(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9_-]{10,}$/.test(value);
+  }
+
+  /** folderIds v1 contract: {version:1, rootId, folders:{role:id}}. Legacy blank values remain valid. */
+  function validateFolderIds(value) {
+    if (isBlank(value)) return [];
+    var parsed = value;
+    if (typeof value === 'string') {
+      try { parsed = JSON.parse(value); }
+      catch (e) { return [{ code: 'INVALID_FOLDER_IDS', field: 'folderIds' }]; }
+    }
+    // Legacy unversioned maps are read-only-compatible; new writes should use v1.
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.version === undefined) return [];
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.version !== FOLDER_IDS_VERSION ||
+        !isValidId(parsed.rootId) || !parsed.folders || typeof parsed.folders !== 'object' || Array.isArray(parsed.folders)) {
+      return [{ code: 'INVALID_FOLDER_IDS', field: 'folderIds' }];
+    }
+    var errors = [];
+    Object.keys(parsed.folders).forEach(function (role) {
+      if (!/^[A-Z][A-Z0-9_]*$/.test(role) || !isValidId(parsed.folders[role])) {
+        errors.push({ code: 'INVALID_FOLDER_IDS', field: 'folderIds.' + role });
+      }
+    });
+    return errors;
+  }
+
+  function validateDocumentOperation(operation) {
+    var errors = [];
+    if (!operation || typeof operation !== 'object' || Array.isArray(operation)) {
+      return [{ code: 'INVALID_OPERATION', field: null }];
+    }
+    if (!isValidId(operation.operationId)) errors.push({ code: 'INVALID_OPERATION_ID', field: 'operationId' });
+    if (!isValidId(operation.propertyId)) errors.push({ code: 'INVALID_IDENTIFIER', field: 'propertyId' });
+    if (operation.scope !== DOCUMENT_SCOPES.OWNER && operation.scope !== DOCUMENT_SCOPES.PROPERTY) {
+      errors.push({ code: 'INVALID_FIELD_VALUE', field: 'scope' });
+    }
+    if (operation.scope === DOCUMENT_SCOPES.OWNER && !isValidId(operation.ownerId)) {
+      errors.push({ code: 'INVALID_IDENTIFIER', field: 'ownerId' });
+    }
+    if (operation.scope === DOCUMENT_SCOPES.PROPERTY && !isBlank(operation.ownerId)) {
+      errors.push({ code: 'INVALID_DOCUMENT_SCOPE', field: 'ownerId' });
+    }
+    return errors;
   }
 
   function headers(sheetName) {
@@ -197,9 +287,14 @@ var RegistrySchema = (function () {
 
   return Object.freeze({
     SHEETS: SHEETS,
+    DOCUMENT_SCOPES: DOCUMENT_SCOPES,
+    PROPERTY_DOCUMENT_CATALOG: PROPERTY_DOCUMENT_CATALOG,
+    FOLDER_IDS_VERSION: FOLDER_IDS_VERSION,
     sheetNames: sheetNames,
     headers: headers,
     validateRecord: validateRecord,
+    validateFolderIds: validateFolderIds,
+    validateDocumentOperation: validateDocumentOperation,
     toRow: toRow,
     fromRow: fromRow
   });

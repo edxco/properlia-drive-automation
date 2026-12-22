@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadGas } = require('../helpers/gas-loader');
+const F = require('../fixtures/registry.fixtures');
 
 const Schema = loadGas(['00_config/RegistrySchema.js']).RegistrySchema;
 
@@ -43,7 +44,8 @@ test('define las cuatro pestañas aprobadas y sus encabezados estables', () => {
     'Teléfono', 'Correo electrónico', 'Estado civil'
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(Schema.headers('Documentos'))), [
-    'ID de documento', 'ID de propietario', 'Tipo', 'Etiqueta', 'Detalle', 'Estado', 'Archivo'
+    'ID de documento', 'ID de propietario', 'Tipo', 'Etiqueta', 'Detalle', 'Estado', 'Archivo',
+    'Ámbito', 'ID de propiedad', 'ID de archivo Drive', 'Verificado', 'Fecha de recepción', 'Usuario receptor'
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(Schema.headers('Auditoria'))), [
     'Fecha', 'Entorno', 'Evento', 'operationId', 'Usuario', 'Clave base',
@@ -73,6 +75,7 @@ test('Propietarios y Documentos conservan sus campos y el orden numérico', () =
   assert.equal(typeof ownerOutput.order, 'number');
 
   const documentInput = documentRecord();
+  Object.assign(documentInput, { scope: '', propertyId: '', driveFileId: '', verified: '', receivedAt: '', receivedBy: '' });
   assert.equal(
     JSON.stringify(Schema.fromRow('Documentos', Schema.toRow('Documentos', documentInput))),
     JSON.stringify(documentInput)
@@ -113,4 +116,72 @@ test('rechaza nombres de pestaña desconocidos y JSON corrupto', () => {
   });
   row[9] = '{corrupto';
   assert.throws(() => Schema.fromRow('Auditoria', row), /INVALID_JSON_FIELD/);
+});
+
+test('mantiene las columnas existentes y agrega solo campos documentales al final', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(Schema.headers('Propiedades').slice(0, 29))), [
+    'ID interno', 'Clave institucional', 'Origen', 'Operación original', 'Tipo', 'Zona',
+    'Modalidad comercial vigente', 'Estatus', 'Título', 'Dirección', 'Ciudad', 'Propietarios',
+    'Link Comercial', 'Link Jurídico', 'IDs de carpetas', 'Fecha de creación',
+    'Fecha de modificación', 'Usuario creador', 'Usuario modificador', 'Estado técnico',
+    'Clave base', 'operationId', 'Versión de catálogo', 'ID de autorización', 'Estado del expediente',
+    'Terreno (m²)', 'Construcción (m²)', 'Precio', 'Moneda'
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(Schema.headers('Documentos').slice(0, 7))), [
+    'ID de documento', 'ID de propietario', 'Tipo', 'Etiqueta', 'Detalle', 'Estado', 'Archivo'
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(Schema.headers('Documentos').slice(7))), [
+    'Ámbito', 'ID de propiedad', 'ID de archivo Drive', 'Verificado', 'Fecha de recepción', 'Usuario receptor'
+  ]);
+});
+
+test('acepta documentos históricos de propietario sin scope y conserva archivo', () => {
+  const historical = F.historicalOwnerDocument({ archivo: 'legacy-file-ref' });
+  const row = Schema.toRow('Documentos', historical);
+  const decoded = Schema.fromRow('Documentos', row);
+  assert.equal(decoded.ownerId, historical.ownerId);
+  assert.equal(decoded.scope, '');
+  assert.equal(decoded.archivo, 'legacy-file-ref');
+});
+
+test('expone el catálogo aprobado de documentos de propiedad sin mutarlo', () => {
+  assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.required), [
+    'Contrato de servicio', 'Predial', 'Recibo de luz', 'Escrituras', 'Plano'
+  ]);
+  assert.deepEqual(Array.from(Schema.PROPERTY_DOCUMENT_CATALOG.optional), [
+    'Agua de no adeudo', 'Alineamiento y número oficial', 'Factura complemento'
+  ]);
+  assert.equal(
+    Schema.PROPERTY_DOCUMENT_CATALOG.applicability['Factura complemento'],
+    'Aplica para propiedades escrituradas después de 2014.'
+  );
+  assert.ok(Object.isFrozen(Schema.PROPERTY_DOCUMENT_CATALOG));
+  assert.ok(Object.isFrozen(Schema.PROPERTY_DOCUMENT_CATALOG.required));
+});
+
+test('valida ámbito propietario/propiedad y evita asociación ambigua', () => {
+  const base = { id: F.fakeUuid(9001), tipo: 'Ficha', etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '' };
+  assert.equal(Schema.validateRecord('Documentos', { ...base, scope: 'PROPIETARIO', ownerId: F.fakeUuid(9002) }).ok, true);
+  assert.equal(Schema.validateRecord('Documentos', { ...base, scope: 'PROPIEDAD', propertyId: F.fakeUuid(9003) }).ok, true);
+  assert.equal(Schema.validateRecord('Documentos', { ...base, scope: 'PROPIEDAD', propertyId: F.fakeUuid(9003), ownerId: F.fakeUuid(9002) }).ok, false);
+  assert.equal(Schema.validateRecord('Documentos', { ...base, scope: 'OTRO', ownerId: F.fakeUuid(9002) }).ok, false);
+  assert.equal(Schema.validateRecord('Documentos', { ...base, scope: 'PROPIEDAD', propertyId: F.fakeUuid(9003) }).ok, true);
+});
+
+test('valida folderIds versionado y mantiene lectura de mapas históricos', () => {
+  const v1 = F.folderIdsV1();
+  assert.equal(Schema.validateFolderIds(v1).length, 0);
+  assert.equal(Schema.validateFolderIds(JSON.stringify(v1)).length, 0);
+  assert.deepEqual(Schema.validateFolderIds({ version: 2, rootId: v1.rootId, folders: {} })[0].code, 'INVALID_FOLDER_IDS');
+  assert.deepEqual(Schema.validateFolderIds('{broken')[0].code, 'INVALID_FOLDER_IDS');
+  assert.equal(Schema.validateFolderIds({ comercial: 'folder-1', juridico: null }).length, 0);
+  assert.equal(Schema.validateFolderIds('').length, 0);
+});
+
+test('valida operationId documental y relación entre scope e identificadores', () => {
+  const op = { operationId: F.fakeUuid(9101), propertyId: F.fakeUuid(9102), scope: 'PROPIETARIO', ownerId: F.fakeUuid(9103) };
+  assert.equal(Schema.validateDocumentOperation(op).length, 0);
+  assert.ok(Schema.validateDocumentOperation({ ...op, operationId: 'bad' }).some((e) => e.field === 'operationId'));
+  assert.ok(Schema.validateDocumentOperation({ ...op, scope: 'PROPIEDAD', ownerId: '' }).length === 0);
+  assert.ok(Schema.validateDocumentOperation({ ...op, scope: 'PROPIEDAD' }).some((e) => e.field === 'ownerId'));
 });

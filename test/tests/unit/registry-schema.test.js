@@ -68,6 +68,18 @@ test('Propiedades convierte modalidades y folderIds ida y vuelta', () => {
   assert.equal(output.moneda, 'MXN');
 });
 
+test('Propiedades normaliza números que Sheets devuelve como texto formateado', () => {
+  const row = Schema.toRow('Propiedades', property());
+  row[25] = '164';
+  row[26] = '176.5';
+  row[27] = '3,150,000';
+  const output = Schema.fromRow('Propiedades', row);
+  assert.equal(output.terrenoM2, 164);
+  assert.equal(output.construccionM2, 176.5);
+  assert.equal(output.precio, 3150000);
+  assert.equal(Schema.validateRecord('Propiedades', output).ok, true);
+});
+
 test('Propietarios y Documentos conservan sus campos y el orden numérico', () => {
   const ownerInput = owner();
   const ownerOutput = Schema.fromRow('Propietarios', Schema.toRow('Propietarios', ownerInput));

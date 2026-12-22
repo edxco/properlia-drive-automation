@@ -199,6 +199,19 @@ test('insertWithAudit agrega las cuatro pestañas en una sola llamada batchUpdat
   assert.equal(s.tabs.Propiedades[1][28], 'MXN');
 });
 
+test('appendDocument agrega una fila documental validada a Documentos', () => {
+  const p = property();
+  const d = { id: F.fakeUuid(307), ownerId: '', propertyId: p.id, scope: 'PROPIEDAD', tipo: 'Contrato de servicio',
+    etiqueta: '', detalle: '', estado: 'Pendiente', archivo: '', driveFileId: '', verified: false, receivedAt: '', receivedBy: '' };
+  const s = setup();
+  s.repository.appendDocument(d);
+  assert.equal(s.tabs.Documentos.length, 2);
+  assert.equal(s.tabs.Documentos[1][0], d.id);
+  assert.equal(s.tabs.Documentos[1][7], 'PROPIEDAD');
+  assert.equal(s.calls.batches.length, 1);
+  assert.equal(s.calls.batches[0].requests[0].appendCells.sheetId, 13);
+});
+
 test('un fallo de batchUpdate no deja filas parciales en ninguna pestaña', () => {
   const s = setup();
   s.failNextBatch();
@@ -293,6 +306,37 @@ test('RegistrationService opera con CentralRegistryRepository sin cambiar su con
   assert.equal(replay.id, first.id);
   assert.equal(s.tabs.Propiedades.length, 2);
   assert.equal(s.calls.batches.length, 2); // Segundo batch: solo evento de reintento.
+});
+
+test('actualiza verificación documental y agrega auditoría en un solo batch', () => {
+  const p = property();
+  const d = { id: F.fakeUuid(305), ownerId: '', propertyId: p.id, scope: 'PROPIEDAD', tipo: 'Predial',
+    etiqueta: '', detalle: '', estado: 'En revisión', archivo: '', driveFileId: F.fakeUuid(901), verified: false,
+    receivedAt: '2026-12-22T10:00:00.000Z', receivedBy: F.USERS.registrador };
+  const s = setup({ Propiedades: [p], Documentos: [d] });
+  const event = audit({ evento: 'DOCUMENTO_VERIFICADO', operationId: F.fakeUuid(902), idInterno: p.id,
+    claveAsignada: p.key, detalle: { documentId: d.id, tipo: d.tipo } });
+  const updated = s.repository.updateDocumentAndAppendAudit(d.id, { estado: 'Recibido', verified: true }, event);
+  assert.equal(updated.estado, 'Recibido');
+  assert.equal(updated.verified, true);
+  assert.equal(s.tabs.Documentos[1][5], 'Recibido');
+  assert.equal(s.tabs.Documentos[1][10], true);
+  assert.equal(s.tabs.Auditoria.length, 2);
+  assert.equal(s.calls.batches.length, 1);
+  assert.deepEqual(s.calls.batches[0].requests.map((request) => request.updateCells ? 'update' : 'append'), ['update', 'append']);
+});
+
+test('si falla el batch de verificación, ni documento ni auditoría quedan parcialmente escritos', () => {
+  const p = property();
+  const d = { id: F.fakeUuid(306), ownerId: '', propertyId: p.id, scope: 'PROPIEDAD', tipo: 'Plano',
+    etiqueta: '', detalle: '', estado: 'En revisión', archivo: '', driveFileId: F.fakeUuid(903), verified: false };
+  const s = setup({ Propiedades: [p], Documentos: [d] });
+  s.failNextBatch();
+  assert.throws(() => s.repository.updateDocumentAndAppendAudit(d.id, { estado: 'Recibido', verified: true },
+    audit({ evento: 'DOCUMENTO_VERIFICADO', operationId: F.fakeUuid(904), idInterno: p.id })), { code: 'SIMULATED_FAILURE' });
+  assert.equal(s.tabs.Documentos[1][5], 'En revisión');
+  assert.equal(s.tabs.Documentos[1][10], false);
+  assert.equal(s.tabs.Auditoria.length, 1);
 });
 
 test('updateById protege los identificadores y rechaza campos desconocidos', () => {

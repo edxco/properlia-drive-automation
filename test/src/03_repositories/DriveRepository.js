@@ -67,6 +67,56 @@ var DriveRepository = (function () {
     return created.id;
   }
 
+  /** Reuses an upload left by a partial retry, keyed to its Documentos row. */
+  function findPropertyDocument(propertyId, documentId, parentId, operationId) {
+    if (!propertyId || !documentId || !parentId) throw codedError_('INVALID_DOCUMENT_FILE_SPEC');
+    var clauses = [
+      "'" + escapeQuery_(parentId) + "' in parents",
+      "appProperties has { key='properliaApp' and value='" + escapeQuery_(CONSTANTS.APP_TAG) + "' }",
+      "appProperties has { key='properliaEnv' and value='TEST' }",
+      "appProperties has { key='properliaPropertyId' and value='" + escapeQuery_(propertyId) + "' }",
+      "appProperties has { key='properliaDocumentId' and value='" + escapeQuery_(documentId) + "' }"
+    ];
+    if (operationId) clauses.push("appProperties has { key='properliaOperationId' and value='" + escapeQuery_(operationId) + "' }");
+    clauses.push('trashed = false');
+    var query = clauses.join(' and ');
+    var response = Drive.Files.list({ q: query, pageSize: 10, fields: 'files(id,name,mimeType,parents,appProperties,webViewLink)' });
+    var matches = response && response.files ? response.files : [];
+    if (matches.length > 1) throw codedError_('DUPLICATE_DOCUMENT_FILE_MATCH', 'Hay más de un archivo TEST vinculado al mismo documento.');
+    if (!matches.length) return null;
+    var file = matches[0];
+    var app = file.appProperties || {};
+    if (!file.id || app.properliaApp !== CONSTANTS.APP_TAG || app.properliaEnv !== 'TEST' ||
+        app.properliaPropertyId !== propertyId || app.properliaDocumentId !== documentId ||
+        (operationId && app.properliaOperationId !== operationId) || !app.properliaOperationId ||
+        (file.parents || []).indexOf(parentId) === -1) {
+      throw codedError_('UNMANAGED_DOCUMENT_FILE_CONFLICT', 'El archivo encontrado no coincide con los metadatos de Properlia TEST.');
+    }
+    return file;
+  }
+
+  /** Stores a property document in an already prepared TEST folder. */
+  function createPropertyDocument(spec, blob) {
+    spec = spec || {};
+    if (!spec.name || !spec.parentId || !spec.propertyId || !spec.documentId || !spec.operationId || spec.env !== 'TEST' || !blob) {
+      throw codedError_('INVALID_DOCUMENT_FILE_SPEC', 'La carga requiere nombre, carpeta, propiedad, documento y entorno TEST.');
+    }
+    var created = Drive.Files.create({
+      name: spec.name,
+      mimeType: blob.getContentType(),
+      parents: [spec.parentId],
+      appProperties: {
+        properliaApp: CONSTANTS.APP_TAG,
+        properliaEnv: 'TEST',
+        properliaPropertyId: spec.propertyId,
+        properliaDocumentId: spec.documentId,
+        properliaOperationId: spec.operationId || ''
+      }
+    }, blob, { fields: 'id,name,mimeType,parents,appProperties,webViewLink' });
+    if (!created || !created.id) throw codedError_('DRIVE_FILE_ID_MISSING', 'Drive no devolvió el ID del documento.');
+    return created;
+  }
+
   function createSpreadsheet(name, parentId, env) {
     return create_(name, CONSTANTS.MIME.SHEET, parentId, env);
   }
@@ -90,9 +140,18 @@ var DriveRepository = (function () {
     if (!fileId) throw codedError_('INVALID_DRIVE_ID', 'Se requiere un ID de carpeta.');
     return 'https://drive.google.com/drive/folders/' + encodeURIComponent(fileId);
   }
+  function getFileUrl(fileId) {
+    if (!fileId) throw codedError_('INVALID_DRIVE_ID', 'Se requiere un ID de archivo.');
+    return 'https://drive.google.com/file/d/' + encodeURIComponent(fileId) + '/view';
+  }
 
   function escapeQuery_(value) { return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
   function codedError_(code, message) { var error = new Error(message); error.code = code; return error; }
 
-  return { createFolder: createFolder, ensureFolder: ensureFolder, createSpreadsheet: createSpreadsheet, getMeta: getMeta, exists: exists, getUrl: getUrl };
+  return {
+    createFolder: createFolder, ensureFolder: ensureFolder,
+    findPropertyDocument: findPropertyDocument, createPropertyDocument: createPropertyDocument,
+    createSpreadsheet: createSpreadsheet, getMeta: getMeta, exists: exists, isAccessible: exists,
+    getUrl: getUrl, getFileUrl: getFileUrl
+  };
 })();

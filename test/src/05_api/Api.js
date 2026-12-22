@@ -62,6 +62,32 @@ function api_findPropertyForDocuments(key) {
   });
 }
 
+/** Recibe un documento obligatorio de propiedad en la carpeta Jurídico de TEST. */
+function api_receivePropertyDocument(form) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    return DocumentLifecycleFactory.create().receivePropertyDocument(form);
+  });
+}
+
+/** Verifica un documento de propiedad recibido; cualquier registrador autorizado puede hacerlo. */
+function api_verifyPropertyDocument(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().verifyPropertyDocument(request);
+  });
+}
+
+/** Rechaza un documento de propiedad en revisión y solicita una nueva carga. */
+function api_rejectPropertyDocument(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().rejectPropertyDocument(request);
+  });
+}
+
 /** Crea bajo demanda una subcarpeta de contenido aprobada. */
 function api_ensurePropertySubfolder(request) {
   return safe_(function () {

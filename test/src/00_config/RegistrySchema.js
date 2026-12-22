@@ -55,7 +55,12 @@ var RegistrySchema = (function () {
         'catalogVersion', 'expediente'
       ]),
       encoders: Object.freeze({ modalidades: 'list', folderIds: 'json' }),
-      decoders: Object.freeze({ modalidades: 'list', folderIds: 'json' })
+      // Sheets can return formatted numeric cells as strings (for example "3,150,000").
+      // Normalize these on reads so lifecycle updates can validate historical rows.
+      decoders: Object.freeze({
+        modalidades: 'list', folderIds: 'json',
+        terrenoM2: 'number', construccionM2: 'number', precio: 'number'
+      })
     }),
     Propietarios: Object.freeze({
       fields: Object.freeze([
@@ -139,7 +144,14 @@ var RegistrySchema = (function () {
       catch (e) { throw new Error('INVALID_JSON_FIELD: ' + field); }
     }
     if (kind === 'number') {
-      var number = Number(value);
+      var numericValue = value;
+      if (typeof value === 'string') {
+        numericValue = value.trim();
+        if (/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(numericValue)) {
+          numericValue = numericValue.replace(/,/g, '');
+        }
+      }
+      var number = Number(numericValue);
       if (!isFinite(number)) throw new Error('INVALID_NUMBER_FIELD: ' + field);
       return number;
     }

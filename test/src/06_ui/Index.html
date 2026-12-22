@@ -119,6 +119,16 @@
     </form>
   </section>
 
+  <section class="card" id="document-lookup-card">
+    <h2>Continuar expediente existente</h2>
+    <p class="muted">Consulta una clave registrada en TEST y prepara su estructura documental. No registra otra propiedad.</p>
+    <label>Clave institucional
+      <input id="document-property-key" type="text" maxlength="80" placeholder="Ej. PR-LV-CASA-CHL">
+    </label>
+    <button id="lookup-document-property" class="secondary" type="button">Buscar propiedad</button>
+    <div id="document-lookup-result" class="result muted" aria-live="polite">Escribe la clave institucional para buscar.</div>
+  </section>
+
   <section class="card">
     <h2>Prueba de integración</h2>
     <p class="muted">Solo lectura: valida identidad, configuración y conexión con el Registro Central. No crea ni modifica recursos.</p>

@@ -72,6 +72,8 @@
         $('owners-fieldset').disabled = true;
         $('preview-registration').disabled = true;
         $('add-owner').disabled = true;
+        $('document-property-key').disabled = true;
+        $('lookup-document-property').disabled = true;
         return;
       }
       canRegister = !!p.canRegister;
@@ -84,6 +86,8 @@
         $('owners-fieldset').disabled = true;
         $('preview-registration').disabled = true;
         $('add-owner').disabled = true;
+        $('document-property-key').disabled = true;
+        $('lookup-document-property').disabled = true;
       }
     }
 
@@ -432,6 +436,41 @@
       box.appendChild(area);
     }
 
+    function lookupDocumentProperty() {
+      if (!canRegister) return;
+      var key = $('document-property-key').value.trim();
+      var button = $('lookup-document-property');
+      var box = $('document-lookup-result');
+      if (!key) { setText('document-lookup-result', 'Escribe una clave institucional.', 'result bad'); return; }
+      button.disabled = true;
+      setText('document-lookup-result', 'Buscando en Registro Central TEST…', 'result muted');
+      google.script.run
+        .withSuccessHandler(function (response) {
+          button.disabled = false;
+          box.textContent = '';
+          box.className = 'result';
+          if (!response || response.error) {
+            box.className = 'result bad';
+            box.textContent = (response && response.error) || 'No fue posible consultar el Registro Central.';
+            return;
+          }
+          if (!response.found || !response.property) {
+            box.className = 'result muted';
+            box.textContent = 'No se encontró esa clave en TEST.';
+            return;
+          }
+          var p = document.createElement('p');
+          p.textContent = response.property.key + ' — ' + (response.property.titulo || 'Sin título') + ' · Expediente: ' + response.property.expediente;
+          box.appendChild(p);
+          renderFolderPreparation(box, response.property);
+        })
+        .withFailureHandler(function (error) {
+          button.disabled = false;
+          setText('document-lookup-result', 'Error: ' + (error && error.message ? error.message : error), 'result bad');
+        })
+        .api_findPropertyForDocuments(key);
+    }
+
     $('refresh').addEventListener('click', loadStatus);
     $('run-test').addEventListener('click', function () {
       var btn = this; btn.disabled = true; setText('test-result', 'Ejecutando…', 'muted');
@@ -444,6 +483,7 @@
     $('add-owner').addEventListener('click', addOwner);
     $('preview-registration').addEventListener('click', previewRegistration);
     $('submit-registration').addEventListener('click', submitRegistration);
+    $('lookup-document-property').addEventListener('click', lookupDocumentProperty);
     function onPropertyDataChanged(event) {
       // La captura de reconocimientos y el motivo de duplicado no alteran los datos previsualizados.
       if (event.target && event.target.closest && event.target.closest('#duplicate-authorization')) return;

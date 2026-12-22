@@ -212,7 +212,7 @@ test('P-08 #9: Leslie con autorizacion.by ajeno sigue aprobando como ella misma'
 // Funciones globales sin "_" final = invocables con google.script.run desde el navegador.
 const PUBLIC_ALLOWLIST = ['ProperliaError', 'doGet', 'api_getStatus', 'api_runIntegrationTest', 'api_getMyPermissions',
   'api_previewRegistration', 'api_submitRegistration', 'api_ensurePropertyFolders', 'api_ensurePropertySubfolder',
-  'api_refreshExpedienteStatus', 'setupTestEnvironment', 'runIntegrationTest', 'showStatus'];
+  'api_findPropertyForDocuments', 'api_refreshExpedienteStatus', 'setupTestEnvironment', 'runIntegrationTest', 'showStatus'];
 // Atajos puros de PropertyKey (especificación T3): no leen sesión, propiedades ni hojas.
 const PURE_ALLOWLIST = ['generatePropertyKey', 'validatePropertyKey', 'resolveDuplicate'];
 

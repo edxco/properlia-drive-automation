@@ -85,6 +85,17 @@ var DocumentLifecycleService = (function () {
         return { ok: true, status: 'READY', propertyId: property.id, key: property.key, folderIds: folderIds };
       });
     }
+    function findPropertyByKey(key) {
+      authorize();
+      if (typeof key !== 'string' || !key.trim() || key.trim().length > 80) throw fail('INVALID_PROPERTY_KEY');
+      var matches = properties.findByKey(key.trim().toUpperCase()) || [];
+      if (matches.length > 1) throw fail('PROPERTY_KEY_NOT_UNIQUE');
+      if (!matches.length) return { found: false };
+      var property = matches[0];
+      return { found: true, property: {
+        id: property.id, key: property.key, titulo: property.titulo || '', expediente: property.expediente || 'Incompleto'
+      } };
+    }
     function ensureOptionalFolder(propertyId, role, operationId) {
       authorize();
       if (!Object.prototype.hasOwnProperty.call(OPTIONAL_FOLDERS, role)) throw fail('OPTIONAL_FOLDER_ROLE_INVALID');
@@ -155,7 +166,8 @@ var DocumentLifecycleService = (function () {
       authorize();
       return lock.withLock(15000, function () { return calculateExpedienteStatus(propertyId); });
     }
-    return Object.freeze({ ensure: ensure, ensureOptionalFolder: ensureOptionalFolder, expedienteStatus: expedienteStatus });
+    return Object.freeze({ findPropertyByKey: findPropertyByKey, ensure: ensure,
+      ensureOptionalFolder: ensureOptionalFolder, expedienteStatus: expedienteStatus });
   }
   return Object.freeze({ create: create });
 })();

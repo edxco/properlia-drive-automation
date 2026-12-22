@@ -152,6 +152,8 @@ test('busca por ID y operationId y lista claves', () => {
   const p = property();
   const s = setup({ Propiedades: [p] });
   assert.equal(s.repository.findById(p.id).key, p.key);
+  assert.equal(s.repository.findByKey(p.key)[0].id, p.id);
+  assert.equal(s.repository.findByKey('otra-clave').length, 0);
   assert.equal(s.repository.findByOperationId(p.operationId).id, p.id);
   assert.deepEqual(Array.from(s.repository.listKeys()), [p.key]);
 });

@@ -22,7 +22,7 @@ var RegistrySchema = (function () {
       'Factura complemento'
     ])
   });
-  var FOLDER_IDS_VERSION = 1;
+  var FOLDER_IDS_VERSION = 2;
   var SHEETS = Object.freeze({
     PROPIEDADES: 'Propiedades',
     PROPIETARIOS: 'Propietarios',
@@ -215,19 +215,25 @@ var RegistrySchema = (function () {
     return typeof value === 'string' && /^[A-Za-z0-9_-]{10,}$/.test(value);
   }
 
-  /** folderIds v1 contract: {version:1, rootId, folders:{role:id}}. Legacy blank values remain valid. */
+  /**
+   * folderIds v2 (actual): {version:2, folders:{ROL:id}, legacy?}.
+   * v1 ({version:1, rootId, folders}) y los mapas sin versión siguen siendo legibles.
+   */
   function validateFolderIds(value) {
     if (isBlank(value)) return [];
+    var invalid = [{ code: 'INVALID_FOLDER_IDS', field: 'folderIds' }];
     var parsed = value;
     if (typeof value === 'string') {
       try { parsed = JSON.parse(value); }
-      catch (e) { return [{ code: 'INVALID_FOLDER_IDS', field: 'folderIds' }]; }
+      catch (e) { return invalid; }
     }
-    // Legacy unversioned maps are read-only-compatible; new writes should use v1.
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.version === undefined) return [];
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.version !== FOLDER_IDS_VERSION ||
-        !isValidId(parsed.rootId) || !parsed.folders || typeof parsed.folders !== 'object' || Array.isArray(parsed.folders)) {
-      return [{ code: 'INVALID_FOLDER_IDS', field: 'folderIds' }];
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        !parsed.folders || typeof parsed.folders !== 'object' || Array.isArray(parsed.folders)) return invalid;
+    if (parsed.version === 1) {
+      if (!isValidId(parsed.rootId)) return invalid;
+    } else if (parsed.version !== FOLDER_IDS_VERSION || !Object.keys(parsed.folders).length) {
+      return invalid;
     }
     var errors = [];
     Object.keys(parsed.folders).forEach(function (role) {

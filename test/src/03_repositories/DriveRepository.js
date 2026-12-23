@@ -1,7 +1,8 @@
 /**
  * Acceso a Drive mediante Drive API v3 (servicio avanzado) con scope drive.file:
  * el script solo ve y edita archivos que él mismo creó.
- * Este módulo NO borra, NO mueve y NO cambia permisos. No existen funciones para ello.
+ * Este módulo NO borra ni cambia permisos. Solo mueve carpetas de expediente propias de
+ * TEST (moveFolder), para archivar una propiedad finalizada.
  */
 var DriveRepository = (function () {
   var META_FIELDS = 'id,name,mimeType,parents,appProperties,webViewLink,createdTime';
@@ -22,35 +23,39 @@ var DriveRepository = (function () {
   }
 
   /**
-   * Busca o crea una carpeta con identidad estable por propiedad/rol/padre.
-   * Duplicados etiquetados fallan explícitamente para permitir reparación manual.
+   * Busca o crea una carpeta de expediente. La identidad son los marcadores internos
+   * (propiedad + rol), nunca el nombre. Dos candidatos bloquean la operación.
    */
   function ensureFolder(spec) {
     spec = spec || {};
-    if (!spec.name || !spec.parentId || !spec.propertyId || !spec.role || spec.env !== 'TEST') {
-      throw codedError_('INVALID_FOLDER_SPEC', 'Se requiere nombre, padre, propiedad, rol y entorno TEST.');
+    if (!spec.name || !spec.parentId || !spec.propertyId || !spec.role || !spec.operationId || spec.env !== 'TEST') {
+      throw codedError_('INVALID_FOLDER_SPEC', 'Se requiere nombre, padre, propiedad, rol, operationId y entorno TEST.');
     }
-    var query = [
+    var fields = 'files(id,name,mimeType,parents,appProperties,webViewLink)';
+    var marked = list_([
+      "mimeType = '" + CONSTANTS.MIME.FOLDER + "'",
+      appClause_('properliaApp', CONSTANTS.APP_TAG),
+      appClause_('properliaEnv', 'TEST'),
+      appClause_('properliaPropertyId', spec.propertyId),
+      appClause_('properliaFolderRole', spec.role),
+      'trashed = false'
+    ], fields);
+    if (marked.length > 1) throw codedError_('DUPLICATE_FOLDER_MATCH', 'Hay más de una carpeta Properlia para la misma propiedad y sección.');
+    if (marked.length === 1) {
+      if (!marked[0].id) throw codedError_('DRIVE_FOLDER_ID_MISSING', 'Drive devolvió una carpeta sin ID.');
+      if ((marked[0].parents || []).indexOf(spec.parentId) === -1) {
+        throw codedError_('FOLDER_PARENT_MISMATCH', 'La carpeta existe pero no está en la ubicación esperada.');
+      }
+      return marked[0].id;
+    }
+    var sameName = list_([
       "name = '" + escapeQuery_(spec.name) + "'",
       "mimeType = '" + CONSTANTS.MIME.FOLDER + "'",
       "'" + escapeQuery_(spec.parentId) + "' in parents",
       'trashed = false'
-    ].join(' and ');
-    var response = Drive.Files.list({
-      q: query,
-      pageSize: 10,
-      fields: 'files(id,name,mimeType,parents,appProperties,webViewLink,createdTime)'
-    });
-    var matches = response && response.files ? response.files : [];
-    if (matches.length > 1) throw codedError_('DUPLICATE_FOLDER_MATCH', 'Hay más de una carpeta Properlia para la misma propiedad y sección.');
-    if (matches.length === 1) {
-      var appProperties = matches[0].appProperties || {};
-      if (appProperties.properliaApp !== CONSTANTS.APP_TAG || appProperties.properliaEnv !== 'TEST' ||
-          appProperties.properliaPropertyId !== spec.propertyId || appProperties.properliaFolderRole !== spec.role) {
-        throw codedError_('UNMANAGED_FOLDER_CONFLICT', 'Ya existe una carpeta con ese nombre sin metadatos compatibles de Properlia TEST.');
-      }
-      if (!matches[0].id) throw codedError_('DRIVE_FOLDER_ID_MISSING', 'Drive devolvió una carpeta sin ID.');
-      return matches[0].id;
+    ], fields);
+    if (sameName.length) {
+      throw codedError_('UNMANAGED_FOLDER_CONFLICT', 'Ya existe una carpeta con ese nombre sin metadatos compatibles de Properlia TEST.');
     }
     var created = Drive.Files.create({
       name: spec.name,
@@ -60,11 +65,38 @@ var DriveRepository = (function () {
         properliaApp: CONSTANTS.APP_TAG,
         properliaEnv: 'TEST',
         properliaPropertyId: spec.propertyId,
-        properliaFolderRole: spec.role
+        properliaFolderRole: spec.role,
+        properliaOperationId: spec.operationId
       }
     });
     if (!created || !created.id) throw codedError_('DRIVE_FOLDER_ID_MISSING', 'Drive no devolvió el ID de la carpeta creada.');
     return created.id;
+  }
+
+  /** Mueve y renombra una carpeta propia de la propiedad. Repetirlo no cambia nada. */
+  function moveFolder(spec) {
+    spec = spec || {};
+    if (!spec.folderId || !spec.fromParentId || !spec.toParentId || !spec.name || !spec.propertyId || spec.env !== 'TEST') {
+      throw codedError_('INVALID_FOLDER_SPEC', 'El traslado requiere carpeta, origen, destino, nombre, propiedad y entorno TEST.');
+    }
+    var folder = getMeta(spec.folderId);
+    var app = (folder && folder.appProperties) || {};
+    if (!folder || folder.mimeType !== CONSTANTS.MIME.FOLDER || app.properliaApp !== CONSTANTS.APP_TAG ||
+        app.properliaEnv !== 'TEST' || app.properliaPropertyId !== spec.propertyId) {
+      throw codedError_('UNMANAGED_FOLDER_CONFLICT', 'La carpeta no pertenece a esta propiedad en TEST.');
+    }
+    var parents = folder.parents || [];
+    if (parents.indexOf(spec.toParentId) !== -1 && folder.name === spec.name) return spec.folderId;
+    var options = { fields: 'id,parents,name' };
+    if (parents.indexOf(spec.toParentId) === -1) {
+      if (parents.indexOf(spec.fromParentId) === -1) {
+        throw codedError_('FOLDER_PARENT_MISMATCH', 'La carpeta no está en la ubicación esperada.');
+      }
+      options.addParents = spec.toParentId;
+      options.removeParents = spec.fromParentId;
+    }
+    Drive.Files.update({ name: spec.name }, spec.folderId, null, options);
+    return spec.folderId;
   }
 
   /** Reuses an upload left by a partial retry, keyed to its Documentos row. */
@@ -72,16 +104,14 @@ var DriveRepository = (function () {
     if (!propertyId || !documentId || !parentId) throw codedError_('INVALID_DOCUMENT_FILE_SPEC');
     var clauses = [
       "'" + escapeQuery_(parentId) + "' in parents",
-      "appProperties has { key='properliaApp' and value='" + escapeQuery_(CONSTANTS.APP_TAG) + "' }",
-      "appProperties has { key='properliaEnv' and value='TEST' }",
-      "appProperties has { key='properliaPropertyId' and value='" + escapeQuery_(propertyId) + "' }",
-      "appProperties has { key='properliaDocumentId' and value='" + escapeQuery_(documentId) + "' }"
+      appClause_('properliaApp', CONSTANTS.APP_TAG),
+      appClause_('properliaEnv', 'TEST'),
+      appClause_('properliaPropertyId', propertyId),
+      appClause_('properliaDocumentId', documentId)
     ];
-    if (operationId) clauses.push("appProperties has { key='properliaOperationId' and value='" + escapeQuery_(operationId) + "' }");
+    if (operationId) clauses.push(appClause_('properliaOperationId', operationId));
     clauses.push('trashed = false');
-    var query = clauses.join(' and ');
-    var response = Drive.Files.list({ q: query, pageSize: 10, fields: 'files(id,name,mimeType,parents,appProperties,webViewLink)' });
-    var matches = response && response.files ? response.files : [];
+    var matches = list_(clauses, 'files(id,name,mimeType,parents,appProperties,webViewLink)');
     if (matches.length > 1) throw codedError_('DUPLICATE_DOCUMENT_FILE_MATCH', 'Hay más de un archivo TEST vinculado al mismo documento.');
     if (!matches.length) return null;
     var file = matches[0];
@@ -101,17 +131,19 @@ var DriveRepository = (function () {
     if (!spec.name || !spec.parentId || !spec.propertyId || !spec.documentId || !spec.operationId || spec.env !== 'TEST' || !blob) {
       throw codedError_('INVALID_DOCUMENT_FILE_SPEC', 'La carga requiere nombre, carpeta, propiedad, documento y entorno TEST.');
     }
+    var appProperties = {
+      properliaApp: CONSTANTS.APP_TAG,
+      properliaEnv: 'TEST',
+      properliaPropertyId: spec.propertyId,
+      properliaDocumentId: spec.documentId,
+      properliaOperationId: spec.operationId
+    };
+    if (spec.ownerId) appProperties.properliaOwnerId = spec.ownerId;
     var created = Drive.Files.create({
       name: spec.name,
       mimeType: blob.getContentType(),
       parents: [spec.parentId],
-      appProperties: {
-        properliaApp: CONSTANTS.APP_TAG,
-        properliaEnv: 'TEST',
-        properliaPropertyId: spec.propertyId,
-        properliaDocumentId: spec.documentId,
-        properliaOperationId: spec.operationId || ''
-      }
+      appProperties: appProperties
     }, blob, { fields: 'id,name,mimeType,parents,appProperties,webViewLink' });
     if (!created || !created.id) throw codedError_('DRIVE_FILE_ID_MISSING', 'Drive no devolvió el ID del documento.');
     return created;
@@ -145,11 +177,18 @@ var DriveRepository = (function () {
     return 'https://drive.google.com/file/d/' + encodeURIComponent(fileId) + '/view';
   }
 
+  function appClause_(key, value) {
+    return "appProperties has { key='" + key + "' and value='" + escapeQuery_(value) + "' }";
+  }
+  function list_(clauses, fields) {
+    var response = Drive.Files.list({ q: clauses.join(' and '), pageSize: 10, fields: fields });
+    return response && response.files ? response.files : [];
+  }
   function escapeQuery_(value) { return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
   function codedError_(code, message) { var error = new Error(message); error.code = code; return error; }
 
   return {
-    createFolder: createFolder, ensureFolder: ensureFolder,
+    createFolder: createFolder, ensureFolder: ensureFolder, moveFolder: moveFolder,
     findPropertyDocument: findPropertyDocument, createPropertyDocument: createPropertyDocument,
     createSpreadsheet: createSpreadsheet, getMeta: getMeta, exists: exists, isAccessible: exists,
     getUrl: getUrl, getFileUrl: getFileUrl

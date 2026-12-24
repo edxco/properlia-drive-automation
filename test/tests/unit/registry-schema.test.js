@@ -185,6 +185,8 @@ test('valida folderIds versionado y mantiene lectura de mapas históricos', () =
   assert.deepEqual(Schema.validateFolderIds('{broken')[0].code, 'INVALID_FOLDER_IDS');
   assert.equal(Schema.validateFolderIds({ comercial: 'folder-1', juridico: null }).length, 0);
   assert.equal(Schema.validateFolderIds('').length, 0);
+  assert.equal(Schema.validateFolderIds({ version: 2, folders: { EXP_COMERCIAL: v1.rootId } }).length, 0);
+  assert.equal(Schema.validateFolderIds({ version: 2, folders: { EXP_COMERCIAL: 'x' } })[0].code, 'INVALID_FOLDER_IDS');
 });
 
 test('valida operationId documental y relación entre scope e identificadores', () => {

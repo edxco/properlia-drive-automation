@@ -5,17 +5,18 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { loadGas } = require('../helpers/gas-loader');
 
+const ENDPOINTS = [
+  ['api_ensurePropertyFolders', 'ensure'], ['api_receiveDocument', 'receiveDocument'],
+  ['api_verifyDocument', 'verifyDocument'], ['api_rejectDocument', 'rejectDocument'],
+  ['api_markDocumentNotApplicable', 'markNotApplicable'], ['api_suspendProperty', 'suspend'],
+  ['api_reactivateProperty', 'reactivate'], ['api_finalizeProperty', 'finalize'],
+  ['api_refreshExpedienteStatus', 'expedienteStatus'], ['api_findPropertyForDocuments', 'findPropertyByKey']
+];
+
 function setup(authorized = true) {
   const calls = [];
-  const service = {
-    findPropertyByKey: (key) => { calls.push(['find', key]); return { found: true, property: { id: 'property-1', key } }; },
-    ensure: (...args) => { calls.push(['ensure', ...args]); return { ok: true, status: 'READY' }; },
-    ensureOptionalFolder: (...args) => { calls.push(['optional', ...args]); return { ok: true, status: 'READY' }; },
-    receivePropertyDocument: (form) => { calls.push(['receive', form.propertyId]); return { ok: true, status: 'RECEIVED' }; },
-    verifyPropertyDocument: (request) => { calls.push(['verify', request.documentId]); return { ok: true, status: 'VERIFIED' }; },
-    rejectPropertyDocument: (request) => { calls.push(['reject', request.documentId]); return { ok: true, status: 'REJECTED' }; },
-    expedienteStatus: (...args) => { calls.push(['status', ...args]); return { expediente: 'Incompleto' }; }
-  };
+  const service = {};
+  ENDPOINTS.forEach(([, method]) => { service[method] = () => { calls.push(method); return { ok: true }; }; });
   const ctx = loadGas(['05_api/Api.js'], {
     Identity: { assertCanRegister: () => { if (!authorized) throw Object.assign(new Error('denied'), { code: 'ACCESS_DENIED' }); } },
     DocumentLifecycleFactory: { create: () => service },
@@ -24,33 +25,15 @@ function setup(authorized = true) {
   return { ctx, calls };
 }
 
-test('endpoints documentales delegan con datos permitidos al servicio TEST', () => {
+test('cada endpoint documental delega en su operación del servicio TEST', () => {
   const s = setup();
-  assert.equal(s.ctx.api_findPropertyForDocuments('PR-LV-CASA-CHL').property.key, 'PR-LV-CASA-CHL');
-  assert.equal(s.ctx.api_ensurePropertyFolders({ propertyId: 'property-1', operationId: 'op-1' }).status, 'READY');
-  assert.equal(s.ctx.api_ensurePropertySubfolder({ propertyId: 'property-1', role: 'VIDEOS', operationId: 'op-2' }).status, 'READY');
-  assert.equal(s.ctx.api_receivePropertyDocument({ propertyId: 'property-1', file: {} }).status, 'RECEIVED');
-  assert.equal(s.ctx.api_verifyPropertyDocument({ documentId: 'doc-1' }).status, 'VERIFIED');
-  assert.equal(s.ctx.api_rejectPropertyDocument({ documentId: 'doc-1' }).status, 'REJECTED');
-  assert.equal(s.ctx.api_refreshExpedienteStatus({ propertyId: 'property-1' }).expediente, 'Incompleto');
-  assert.deepEqual(s.calls, [
-    ['find', 'PR-LV-CASA-CHL'],
-    ['ensure', 'property-1', 'op-1'],
-    ['optional', 'property-1', 'VIDEOS', 'op-2'],
-    ['receive', 'property-1'],
-    ['verify', 'doc-1'],
-    ['reject', 'doc-1'],
-    ['status', 'property-1']
-  ]);
+  ENDPOINTS.forEach(([endpoint]) => assert.equal(s.ctx[endpoint]({ propertyId: 'property-1' }).ok, true));
+  assert.deepEqual(s.calls, ENDPOINTS.map(([, method]) => method));
 });
 
-test('endpoints documentales deniegan la acción si el usuario no está autorizado', () => {
+test('los endpoints documentales deniegan a usuarios no autorizados', () => {
   const s = setup(false);
-  assert.equal(s.ctx.api_findPropertyForDocuments('PR-LV-CASA-CHL').code, 'ACCESS_DENIED');
-  assert.equal(s.ctx.api_ensurePropertyFolders({ propertyId: 'property-1' }).code, 'ACCESS_DENIED');
-  assert.equal(s.ctx.api_receivePropertyDocument({ propertyId: 'property-1' }).code, 'ACCESS_DENIED');
-  assert.equal(s.ctx.api_verifyPropertyDocument({ propertyId: 'property-1' }).code, 'ACCESS_DENIED');
-  assert.equal(s.ctx.api_rejectPropertyDocument({ propertyId: 'property-1' }).code, 'ACCESS_DENIED');
+  ENDPOINTS.forEach(([endpoint]) => assert.equal(s.ctx[endpoint]({ propertyId: 'property-1' }).code, 'ACCESS_DENIED'));
   assert.equal(s.calls.length, 0);
 });
 

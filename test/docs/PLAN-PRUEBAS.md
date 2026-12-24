@@ -43,6 +43,10 @@ Tras N-1 y N-2, restaurar los valores correctos.
 | W-3 | Botón "Ejecutar prueba" muestra 6/6 pasos; no crea ni modifica recursos |
 | W-4 | Abrir la URL con otra cuenta → sin acceso |
 
+## 5. Ciclo documental
+
+Unitarias: `property-folder-service`, `document-service`, `property-status-service`, `drive-repository`. Remotas: sección «Ciclo documental» de `tests/integration/CHECKLIST.md`.
+
 ## Criterio de aceptación de la Fase 2.0
 
 Criterio P-08: 207 pruebas unitarias aprobadas; prueba real de integración 6/6; acceso permitido a los tres correos configurados; cuenta no autorizada bloqueada; Leslie puede aprobar duplicados y los otros registradores no.

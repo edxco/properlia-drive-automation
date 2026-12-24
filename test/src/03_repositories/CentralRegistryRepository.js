@@ -187,7 +187,7 @@ var CentralRegistryRepository = (function () {
       return event;
     }
 
-    function updateById(id, changes) {
+    function propertyUpdate_(id, changes) {
       if (!id || !changes || typeof changes !== 'object' || Array.isArray(changes)) {
         throw codedError('INVALID_UPDATE', 'Se requiere un ID y un objeto de cambios.');
       }
@@ -219,8 +219,24 @@ var CentralRegistryRepository = (function () {
           fields: 'userEnteredValue'
         }
       };
-      sheetRepo.batchUpdate(spreadsheetId, [request], sheetsApi);
-      return updated;
+      return { updated: updated, request: request };
+    }
+
+    function updateById(id, changes) {
+      var update = propertyUpdate_(id, changes);
+      if (!update) return null;
+      sheetRepo.batchUpdate(spreadsheetId, [update.request], sheetsApi);
+      return update.updated;
+    }
+
+    /** Cambio de propiedad y evento de auditoría en un solo batch atómico. */
+    function updateByIdAndAppendAudit(id, changes, event) {
+      if (!event) throw codedError('AUDIT_EVENT_REQUIRED', 'El cambio requiere un evento de auditoría.');
+      var update = propertyUpdate_(id, changes);
+      if (!update) return null;
+      var auditRow = schema.toRow('Auditoria', event);
+      sheetRepo.batchUpdate(spreadsheetId, [update.request, appendRequest_('Auditoria', [auditRow])], sheetsApi);
+      return update.updated;
     }
 
     function updateDocumentById(id, changes) {
@@ -338,6 +354,7 @@ var CentralRegistryRepository = (function () {
       appendDocument: appendDocument,
       appendAudit: appendAudit,
       updateById: updateById,
+      updateByIdAndAppendAudit: updateByIdAndAppendAudit,
       updateDocumentById: updateDocumentById,
       updateDocumentAndAppendAudit: updateDocumentAndAppendAudit
     });

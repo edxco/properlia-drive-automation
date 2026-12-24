@@ -6,7 +6,6 @@
     var currentPreview = null;
     var previewSnapshot = '';
     var operationId = newUuid();
-    var folderOperationId = null;
     var ownerCount = 0;
     var submitting = false;
 
@@ -57,20 +56,6 @@
     }
 
     function fail(id) { return function (e) { setText(id, 'Error: ' + (e && e.message ? e.message : e), 'bad'); }; }
-
-    function documentErrorText(response, fallback) {
-      var messages = {
-        DOCUMENT_FILE_REQUIRED: 'Selecciona un archivo.',
-        DOCUMENT_FILE_TYPE_INVALID: 'El archivo debe ser PDF, JPG o PNG.',
-        DOCUMENT_FILE_TOO_LARGE: 'El archivo supera el límite de 15 MB.',
-        DOCUMENT_FILE_EMPTY: 'El archivo está vacío.',
-        PROPERTY_STRUCTURE_NOT_READY: 'Primero prepara la estructura documental de la propiedad.',
-        DOCUMENT_FILE_NOT_ACCESSIBLE: 'No se pudo comprobar el acceso al archivo en Drive TEST.',
-        DOCUMENT_ALREADY_VERIFIED: 'Este documento ya está verificado.',
-        DOCUMENT_REJECTION_REASON_REQUIRED: 'Escribe un motivo de al menos 5 caracteres.'
-      };
-      return messages[response && response.code] || (response && response.error) || fallback;
-    }
 
     function loadStatus() {
       setText('connection', 'Cargando…');
@@ -385,7 +370,13 @@
         box.appendChild(title);
         var key = document.createElement('p'); key.textContent = 'Clave institucional: ' + r.key; key.className = 'key'; box.appendChild(key);
         var detail = document.createElement('p'); detail.textContent = 'ID interno: ' + r.id + ' · Expediente: ' + r.expediente; box.appendChild(detail);
-        renderFolderPreparation(box, r);
+        var open = actionButton('Abrir expediente', true);
+        open.addEventListener('click', function () {
+          $('document-property-key').value = r.key;
+          loadExpediente(r.key);
+          $('document-lookup-card').scrollIntoView();
+        });
+        box.appendChild(open);
       } else {
         var title = document.createElement('p'); title.className = 'bad';
         title.textContent = 'El registro no se completó. Revisa el detalle y vuelve a consultar antes de reintentar.';
@@ -398,299 +389,229 @@
       }
     }
 
-    function renderPropertyDocumentUploads(container, property) {
-      var area = document.createElement('section');
-      area.className = 'notice';
-      var heading = document.createElement('h3');
-      heading.textContent = 'Cargar documentos de propiedad en Jurídico';
-      area.appendChild(heading);
-      var note = document.createElement('p');
-      note.className = 'muted';
-      note.textContent = 'Obligatorios: Contrato de servicio, Predial, Recibo de luz, Escrituras y Plano. Opcionales: Agua de no adeudo, Alineamiento y número oficial, y Factura complemento. Se aceptan PDF, JPG y PNG de hasta 15 MB. Cualquier registrador autorizado puede verificar o rechazar un archivo.';
-      area.appendChild(note);
-      var documentTypes = [
-        { tipo: 'Contrato de servicio', optional: false }, { tipo: 'Predial', optional: false },
-        { tipo: 'Recibo de luz', optional: false }, { tipo: 'Escrituras', optional: false },
-        { tipo: 'Plano', optional: false }, { tipo: 'Agua de no adeudo', optional: true },
-        { tipo: 'Alineamiento y número oficial', optional: true }, { tipo: 'Factura complemento', optional: true }
-      ];
-      documentTypes.forEach(function (item) {
-        var tipo = item.tipo;
-        var existing = (property.documentos || []).filter(function (item) { return item.tipo === tipo; })[0] || {};
+    var ERROR_MESSAGES = {
+      DOCUMENT_FILE_REQUIRED: 'Selecciona un archivo.',
+      DOCUMENT_FILE_TYPE_INVALID: 'El archivo debe ser PDF, JPG o PNG.',
+      DOCUMENT_FILE_TOO_LARGE: 'El archivo supera el límite de 15 MB.',
+      DOCUMENT_FILE_EMPTY: 'El archivo está vacío.',
+      PROPERTY_STRUCTURE_NOT_READY: 'Primero prepara la estructura documental de la propiedad.',
+      DOCUMENT_FILE_NOT_ACCESSIBLE: 'No se pudo comprobar el acceso al archivo en Drive TEST.',
+      DOCUMENT_ALREADY_VERIFIED: 'Este documento ya está verificado.',
+      DOCUMENT_REASON_REQUIRED: 'Escribe un motivo de al menos 5 caracteres.',
+      DOCUMENT_IS_REQUIRED: 'Un documento obligatorio no puede marcarse «No aplica».',
+      PROPERTY_FINALIZED: 'La propiedad está finalizada: el expediente es de solo lectura.',
+      INVALID_STATUS_TRANSITION: 'El estatus actual no permite esta acción. Vuelve a consultar la propiedad.',
+      LOCK_TIMEOUT: 'El Registro Central está ocupado. Intenta de nuevo.',
+      FOLDER_PARENT_MISMATCH: 'Una carpeta no está donde se esperaba. Requiere revisión manual en Drive.',
+      DUPLICATE_FOLDER_MATCH: 'Hay carpetas duplicadas. Requiere revisión manual en Drive.'
+    };
+
+    /** Llama al servidor; muestra el error en `status` y vuelve a habilitar `controls` si falla. */
+    function call(endpoint, payload, status, controls, onSuccess) {
+      function showError(message) {
+        controls.forEach(function (control) { control.disabled = false; });
+        status.className = 'bad';
+        status.textContent = message;
+      }
+      controls.forEach(function (control) { control.disabled = true; });
+      status.className = 'muted';
+      status.textContent = 'Procesando en TEST…';
+      google.script.run
+        .withSuccessHandler(function (response) {
+          if (!response || response.error) {
+            showError((response && (ERROR_MESSAGES[response.code] || response.error)) || 'No se pudo completar la operación.');
+            return;
+          }
+          onSuccess(response);
+        })
+        .withFailureHandler(function (error) { showError('Error: ' + (error && error.message ? error.message : error)); })
+        [endpoint](payload);
+    }
+
+    function element(tag, text, className) {
+      var el = document.createElement(tag);
+      if (text) el.textContent = text;
+      if (className) el.className = className;
+      return el;
+    }
+
+    function actionButton(text, secondary) {
+      var button = element('button', text, secondary ? 'secondary' : '');
+      button.type = 'button';
+      return button;
+    }
+
+    function hidden(form, name, value) {
+      var input = document.createElement('input');
+      input.type = 'hidden'; input.name = name; input.value = value;
+      form.appendChild(input);
+      return input;
+    }
+
+    function renderDocument(property, owner, item) {
+      var row = element('div', '', 'owner-card');
+      var name = item.tipo + (item.etiqueta ? ' — ' + item.etiqueta : '') + (item.obligatorio ? ' (obligatorio)' : ' (opcional)');
+      row.appendChild(element('strong', name));
+      var state = item.estado === 'Recibido' && item.verified ? 'Verificado' : item.estado;
+      var summary = element('p', state + (item.detalle ? ': ' + item.detalle : ''),
+        state === 'Verificado' ? 'ok' : (state === 'Rechazado' ? 'bad' : 'muted'));
+      if (item.url) { summary.appendChild(document.createTextNode(' ')); summary.appendChild(link(item.url, 'Abrir archivo')); }
+      row.appendChild(summary);
+      if (property.estatus === 'Finalizada' || state === 'Verificado') return row;
+
+      var status = element('div', '', 'muted');
+      var reload = function () { loadExpediente(property.key); };
+      var target = {
+        propertyId: property.id, documentId: item.documentId,
+        scope: owner ? 'PROPIETARIO' : 'PROPIEDAD', ownerId: owner ? owner.id : '', tipo: item.tipo
+      };
+      var request = function (extra) {
+        var payload = { operationId: newUuid() };
+        Object.keys(target).forEach(function (field) { payload[field] = target[field]; });
+        Object.keys(extra || {}).forEach(function (field) { payload[field] = extra[field]; });
+        return payload;
+      };
+      var reason = document.createElement('input');
+      reason.type = 'text'; reason.maxLength = 300;
+      reason.placeholder = 'Motivo (mínimo 5 caracteres)';
+
+      if (item.estado === 'En revisión') {
+        var verify = actionButton('Verificar documento');
+        var reject = actionButton('Rechazar y solicitar nueva carga', true);
+        verify.addEventListener('click', function () {
+          call('api_verifyDocument', request(), status, [verify, reject], reload);
+        });
+        reject.addEventListener('click', function () {
+          call('api_rejectDocument', request({ reason: reason.value.trim() }), status, [verify, reject], reload);
+        });
+        row.appendChild(verify); row.appendChild(reason); row.appendChild(reject);
+      } else if (property.structureReady) {
         var form = document.createElement('form');
-        form.className = 'owner-card';
-        var propertyId = document.createElement('input'); propertyId.type = 'hidden'; propertyId.name = 'propertyId'; propertyId.value = property.id;
-        var documentType = document.createElement('input'); documentType.type = 'hidden'; documentType.name = 'tipo'; documentType.value = tipo;
-        var operation = document.createElement('input'); operation.type = 'hidden'; operation.name = 'operationId'; operation.value = newUuid();
-        form.appendChild(propertyId); form.appendChild(documentType); form.appendChild(operation);
-        var label = document.createElement('label'); label.textContent = tipo + (item.optional ? ' (opcional)' : ' (obligatorio)');
-        var file = document.createElement('input'); file.type = 'file'; file.name = 'file';
-        file.accept = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'; file.required = true;
-        label.appendChild(file); form.appendChild(label);
-        var submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Cargar a Jurídico';
-        var status = document.createElement('div'); status.className = 'muted';
-        var reviewArea = document.createElement('div');
-        form.appendChild(submit); form.appendChild(status); form.appendChild(reviewArea);
-        function showDocumentLink(url) {
-          if (!url) return;
-          status.appendChild(document.createTextNode(' '));
-          status.appendChild(link(url, 'Abrir archivo'));
-        }
-        function showReviewActions(documentId, url) {
-          file.disabled = true; submit.disabled = true;
-          reviewArea.textContent = '';
-          showDocumentLink(url);
-          var verify = document.createElement('button'); verify.type = 'button'; verify.textContent = 'Verificar documento';
-          var reason = document.createElement('input'); reason.type = 'text'; reason.maxLength = 300;
-          reason.placeholder = 'Motivo si se rechaza (mínimo 5 caracteres)';
-          var reject = document.createElement('button'); reject.type = 'button'; reject.className = 'secondary';
-          reject.textContent = 'Rechazar y solicitar nueva carga';
-          verify.addEventListener('click', function () {
-            verify.disabled = true; reject.disabled = true; status.className = 'muted'; status.textContent = 'Guardando verificación…';
-            google.script.run.withSuccessHandler(function (response) {
-              if (!response || response.error) {
-                verify.disabled = false; reject.disabled = false; status.className = 'bad';
-                status.textContent = documentErrorText(response, 'No se pudo verificar el documento.'); return;
-              }
-              reviewArea.textContent = ''; status.className = 'ok';
-              status.textContent = 'Verificado. Estado del expediente: ' + response.expediente + '.';
-              showDocumentLink(url); loadStatus();
-            }).withFailureHandler(function (error) {
-              verify.disabled = false; reject.disabled = false; status.className = 'bad';
-              status.textContent = 'Error: ' + (error && error.message ? error.message : error);
-            }).api_verifyPropertyDocument({ propertyId: property.id, documentId: documentId, operationId: newUuid() });
-          });
-          reject.addEventListener('click', function () {
-            if (reason.value.trim().length < 5) { status.className = 'bad'; status.textContent = 'Escribe un motivo de al menos 5 caracteres.'; return; }
-            verify.disabled = true; reject.disabled = true; status.className = 'muted'; status.textContent = 'Registrando rechazo…';
-            google.script.run.withSuccessHandler(function (response) {
-              if (!response || response.error) {
-                verify.disabled = false; reject.disabled = false; status.className = 'bad';
-                status.textContent = documentErrorText(response, 'No se pudo registrar el rechazo.'); return;
-              }
-              reviewArea.textContent = ''; file.disabled = false; file.value = ''; submit.disabled = false;
-              submit.textContent = 'Cargar versión corregida'; operation.value = newUuid();
-              status.className = 'bad'; status.textContent = 'Rechazado: ' + reason.value.trim() + ' Selecciona el archivo corregido.';
-              loadStatus();
-            }).withFailureHandler(function (error) {
-              verify.disabled = false; reject.disabled = false; status.className = 'bad';
-              status.textContent = 'Error: ' + (error && error.message ? error.message : error);
-            }).api_rejectPropertyDocument({ propertyId: property.id, documentId: documentId,
-              operationId: newUuid(), reason: reason.value.trim() });
-          });
-          reviewArea.appendChild(verify); reviewArea.appendChild(reason); reviewArea.appendChild(reject);
-        }
-        if (existing.estado === 'En revisión' && existing.driveFileId) {
-          status.className = 'muted'; status.textContent = 'Recibido y En revisión.';
-          showReviewActions(existing.id, existing.url);
-        } else if (existing.estado === 'Recibido' && existing.verified) {
-          file.disabled = true; submit.disabled = true; submit.textContent = 'Verificado';
-          status.className = 'ok'; status.textContent = 'Verificado.'; showDocumentLink(existing.url);
-        } else if (existing.estado === 'Rechazado') {
-          status.className = 'bad'; status.textContent = 'Rechazado: ' + (existing.detalle || 'Se solicita una nueva carga.');
-          submit.textContent = 'Cargar versión corregida';
-        }
+        Object.keys(target).forEach(function (field) { hidden(form, field, target[field]); });
+        var operation = hidden(form, 'operationId', newUuid());
+        var file = document.createElement('input');
+        file.type = 'file'; file.name = 'file';
+        file.accept = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
+        file.addEventListener('change', function () { operation.value = newUuid(); });
+        var submit = element('button', item.estado === 'Rechazado' ? 'Cargar versión corregida' : 'Cargar a Jurídico');
+        submit.type = 'submit';
+        form.appendChild(file); form.appendChild(submit);
         form.addEventListener('submit', function (event) {
           event.preventDefault();
           if (!file.files || !file.files.length) { status.className = 'bad'; status.textContent = 'Selecciona un archivo.'; return; }
-          submit.disabled = true;
-          status.className = 'muted'; status.textContent = 'Cargando y vinculando al Registro Central TEST…';
-          google.script.run
-            .withSuccessHandler(function (response) {
-              if (!response || response.error || !response.driveFileId) {
-                submit.disabled = false;
-                status.className = 'bad'; status.textContent = documentErrorText(response, 'No se confirmó la carga.');
-                return;
-              }
-              file.disabled = true;
-              submit.textContent = 'Cargado';
-              status.className = 'ok';
-              status.textContent = 'Recibido y En revisión; falta la verificación documental.';
-              showReviewActions(response.documentId, response.url);
-              loadStatus();
-            })
-            .withFailureHandler(function (error) {
-              submit.disabled = false;
-              status.className = 'bad';
-              status.textContent = 'Error: ' + (error && error.message ? error.message : error);
-            })
-            .api_receivePropertyDocument(form);
+          call('api_receiveDocument', form, status, [submit], reload);
         });
-        area.appendChild(form);
-      });
-      container.appendChild(area);
+        row.appendChild(form);
+        if (!item.obligatorio && item.estado !== 'No aplica') {
+          var skip = actionButton('Marcar «No aplica»', true);
+          skip.addEventListener('click', function () {
+            call('api_markDocumentNotApplicable', request({ reason: reason.value.trim() }), status, [skip], reload);
+          });
+          row.appendChild(reason); row.appendChild(skip);
+        }
+      }
+      row.appendChild(status);
+      return row;
     }
 
-    function renderOptionalContentFolders(container, property) {
-      var area = document.createElement('section');
-      area.className = 'notice';
-      var heading = document.createElement('h3');
-      heading.textContent = 'Contenido de Información General';
-      area.appendChild(heading);
-      var note = document.createElement('p');
-      note.className = 'muted';
-      note.textContent = 'Crea cada subcarpeta cuando vayas a agregar ese tipo de contenido. No son requisitos para completar el expediente.';
-      area.appendChild(note);
-      var roles = [
-        { role: 'FOTOGRAFIAS', name: 'Fotografías' },
-        { role: 'VIDEOS', name: 'Videos' },
-        { role: 'DESCRIPCION', name: 'Descripción' }
-      ];
-      property.folderIds = property.folderIds || { version: 1, rootId: '', folders: {} };
-      property.folderIds.folders = property.folderIds.folders || {};
-      roles.forEach(function (item) {
-        var row = document.createElement('div');
-        row.className = 'owner-card';
-        var button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'secondary';
-        var status = document.createElement('span');
-        status.className = 'muted';
-        function showFolder(id) {
-          button.disabled = true;
-          button.textContent = item.name + ' lista';
-          status.textContent = ' ';
-          status.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(id), 'Abrir carpeta'));
-        }
-        if (property.folderIds.folders[item.role]) {
-          showFolder(property.folderIds.folders[item.role]);
-        } else {
-          button.textContent = 'Crear carpeta ' + item.name;
-          button.addEventListener('click', function () {
-            button.disabled = true;
-            status.textContent = ' Preparando carpeta…';
-            google.script.run.withSuccessHandler(function (response) {
-              if (!response || response.error || !response.folderId) {
-                button.disabled = false;
-                status.className = 'bad';
-                status.textContent = ' ' + ((response && response.error) || 'No se pudo preparar la carpeta.');
-                return;
-              }
-              property.folderIds.folders[item.role] = response.folderId;
-              showFolder(response.folderId);
-            }).withFailureHandler(function (error) {
-              button.disabled = false;
-              status.className = 'bad';
-              status.textContent = ' Error: ' + (error && error.message ? error.message : error);
-            }).api_ensurePropertySubfolder({ propertyId: property.id, role: item.role, operationId: newUuid() });
+    function renderChecklist(container, property, owner, title, items) {
+      var section = element('section', '', 'notice');
+      section.appendChild(element('h3', title));
+      items.forEach(function (item) { section.appendChild(renderDocument(property, owner, item)); });
+      container.appendChild(section);
+    }
+
+    function renderStatusActions(container, property) {
+      var actions = [];
+      if (property.estatus === 'Suspendida') {
+        actions.push({ text: 'Reactivar propiedad', endpoint: 'api_reactivateProperty', confirm: '¿Reactivar ' + property.key + '?' });
+      } else if (property.estatus === 'Activa') {
+        actions.push({ text: 'Suspender propiedad', endpoint: 'api_suspendProperty', confirm: '¿Suspender ' + property.key + '? No se mueve ninguna carpeta.' });
+        if (property.structureReady) {
+          [['VENTA', 'venta'], ['RENTA', 'renta']].forEach(function (option) {
+            actions.push({ text: 'Finalizar por ' + option[1], endpoint: 'api_finalizeProperty', tipo: option[0],
+              confirm: '¿Finalizar ' + property.key + ' por ' + option[1] + '? Ambos expedientes se mueven a PROPIEDADES FINALIZADAS y quedan en solo lectura.' });
           });
         }
-        row.appendChild(button);
-        row.appendChild(status);
-        area.appendChild(row);
+      }
+      if (!actions.length) return;
+      var area = element('div', '', 'actions');
+      var status = element('div', '', 'muted');
+      var buttons = actions.map(function (action) {
+        var button = actionButton(action.text, true);
+        var operationId = newUuid();
+        button.addEventListener('click', function () {
+          if (!window.confirm(action.confirm)) return;
+          call(action.endpoint, { propertyId: property.id, operationId: operationId, tipo: action.tipo || '' }, status, buttons,
+            function () { loadExpediente(property.key); });
+        });
+        area.appendChild(button);
+        return button;
       });
       container.appendChild(area);
+      container.appendChild(status);
     }
 
-    function renderFolderPreparation(box, registration) {
-      var area = document.createElement('div');
-      area.className = 'notice';
-      var note = document.createElement('p');
-      note.className = 'muted';
-      var existingFolders = registration.folderIds;
-      var alreadyPrepared = existingFolders && existingFolders.version === 1 && existingFolders.rootId &&
-        existingFolders.folders && existingFolders.folders.JURIDICO && existingFolders.folders.INFORMACION_GENERAL;
-      if (alreadyPrepared) {
-        note.textContent = 'Estructura TEST ya preparada. Puedes continuar con la carga y revisión de documentos; el expediente conserva su estado actual.';
-        area.appendChild(note);
-        var existingResult = document.createElement('div');
-        existingResult.className = 'ok';
-        existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.rootId), 'Carpeta de propiedad'));
-        existingResult.appendChild(document.createTextNode(' · '));
-        existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.folders.JURIDICO), 'Jurídico'));
-        existingResult.appendChild(document.createTextNode(' · '));
-        existingResult.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(existingFolders.folders.INFORMACION_GENERAL), 'Información General'));
-        area.appendChild(existingResult);
-        renderPropertyDocumentUploads(area, registration);
-        renderOptionalContentFolders(area, registration);
-        box.appendChild(area);
-        return;
+    function renderExpediente(box, property) {
+      box.textContent = '';
+      box.className = 'result';
+      box.appendChild(element('p', property.key + ' — ' + (property.titulo || 'Sin título') +
+        ' · Estatus: ' + property.estatus + ' · Expediente: ' + property.expediente));
+
+      if (property.structureReady) {
+        var links = element('p', '', 'ok');
+        links.appendChild(link(property.linkComercial, 'Expediente Comercial'));
+        links.appendChild(document.createTextNode(' · '));
+        links.appendChild(link(property.linkJuridico, 'Expediente Jurídico'));
+        box.appendChild(links);
+      } else if (property.estatus !== 'Finalizada') {
+        var prepare = actionButton('Preparar estructura documental');
+        var status = element('div', 'Crea las carpetas vacías; no cambia el expediente a Completo.', 'muted');
+        var operationId = newUuid();
+        prepare.addEventListener('click', function () {
+          if (!window.confirm('Se prepararán las carpetas de ' + property.key + ' en TEST. ¿Continuar?')) return;
+          call('api_ensurePropertyFolders', { propertyId: property.id, operationId: operationId }, status, [prepare],
+            function () { loadExpediente(property.key); });
+        });
+        box.appendChild(prepare);
+        box.appendChild(status);
       }
-      note.textContent = 'La propiedad quedó registrada. Puedes preparar su carpeta TEST ahora; esto no carga documentos ni cambia el expediente a Completo.';
-      area.appendChild(note);
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'secondary';
-      button.textContent = 'Preparar estructura documental';
-      var result = document.createElement('div');
-      result.className = 'muted';
-      button.addEventListener('click', function () {
-        if (!window.confirm('Se preparará la carpeta de ' + registration.key + ' dentro de la carpeta autorizada de TEST. ¿Continuar?')) return;
-        folderOperationId = folderOperationId || newUuid();
-        button.disabled = true;
-        button.textContent = 'Preparando estructura…';
-        result.textContent = 'Creando o recuperando la estructura TEST…';
-        google.script.run
-          .withSuccessHandler(function (response) {
-            if (!response || response.error || !response.folderIds) {
-              button.disabled = false;
-              button.textContent = 'Reintentar preparación';
-              result.className = 'bad';
-              result.textContent = (response && response.error) || 'No se pudo confirmar la estructura.';
-              return;
-            }
-            folderOperationId = null;
-            button.textContent = 'Estructura preparada';
-            result.className = 'ok';
-            result.textContent = 'Estructura lista. El expediente permanece Incompleto hasta recibir y verificar todos los documentos obligatorios.';
-            var folders = response.folderIds.folders || {};
-            registration.folderIds = response.folderIds;
-            if (response.folderIds.rootId) result.appendChild(document.createTextNode(' '));
-            if (response.folderIds.rootId) result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(response.folderIds.rootId), 'Carpeta de propiedad'));
-            if (folders.JURIDICO) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.JURIDICO), 'Jurídico')); }
-            if (folders.INFORMACION_GENERAL) { result.appendChild(document.createTextNode(' · ')); result.appendChild(link('https://drive.google.com/drive/folders/' + encodeURIComponent(folders.INFORMACION_GENERAL), 'Información General')); }
-            if (box.id === 'document-lookup-result') {
-              renderPropertyDocumentUploads(result, registration);
-              renderOptionalContentFolders(result, registration);
-            }
-            loadStatus();
-          })
-          .withFailureHandler(function (error) {
-            button.disabled = false;
-            button.textContent = 'Reintentar preparación';
-            result.className = 'bad';
-            result.textContent = 'Error: ' + (error && error.message ? error.message : error);
-          })
-          .api_ensurePropertyFolders({ propertyId: registration.id, operationId: folderOperationId });
+
+      renderStatusActions(box, property);
+      renderChecklist(box, property, null, 'Documentos de la propiedad', property.documentos);
+      property.propietarios.forEach(function (owner) {
+        renderChecklist(box, property, owner, 'Propietario ' + owner.orden + ': ' + owner.nombre, owner.documentos);
       });
-      area.appendChild(button);
-      area.appendChild(result);
-      box.appendChild(area);
     }
 
-    function lookupDocumentProperty() {
-      if (!canRegister) return;
-      var key = $('document-property-key').value.trim();
+    function loadExpediente(key) {
       var button = $('lookup-document-property');
       var box = $('document-lookup-result');
-      if (!key) { setText('document-lookup-result', 'Escribe una clave institucional.', 'result bad'); return; }
       button.disabled = true;
-      setText('document-lookup-result', 'Buscando en Registro Central TEST…', 'result muted');
+      setText('document-lookup-result', 'Consultando Registro Central TEST…', 'result muted');
       google.script.run
         .withSuccessHandler(function (response) {
           button.disabled = false;
-          box.textContent = '';
-          box.className = 'result';
           if (!response || response.error) {
-            box.className = 'result bad';
-            box.textContent = (response && response.error) || 'No fue posible consultar el Registro Central.';
-            return;
+            setText('document-lookup-result', (response && response.error) || 'No fue posible consultar el Registro Central.', 'result bad');
+          } else if (!response.found || !response.property) {
+            setText('document-lookup-result', 'No se encontró esa clave en TEST.', 'result muted');
+          } else {
+            renderExpediente(box, response.property);
           }
-          if (!response.found || !response.property) {
-            box.className = 'result muted';
-            box.textContent = 'No se encontró esa clave en TEST.';
-            return;
-          }
-          var p = document.createElement('p');
-          p.textContent = response.property.key + ' — ' + (response.property.titulo || 'Sin título') + ' · Expediente: ' + response.property.expediente;
-          box.appendChild(p);
-          renderFolderPreparation(box, response.property);
         })
         .withFailureHandler(function (error) {
           button.disabled = false;
           setText('document-lookup-result', 'Error: ' + (error && error.message ? error.message : error), 'result bad');
         })
         .api_findPropertyForDocuments(key);
+    }
+
+    function lookupDocumentProperty() {
+      if (!canRegister) return;
+      var key = $('document-property-key').value.trim();
+      if (!key) { setText('document-lookup-result', 'Escribe una clave institucional.', 'result bad'); return; }
+      loadExpediente(key);
     }
 
     $('refresh').addEventListener('click', loadStatus);

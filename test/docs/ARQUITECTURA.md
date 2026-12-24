@@ -40,7 +40,7 @@ UI (06_ui) → API (05_api) → Servicios (04_services) → Repositorios (03) �
 ```
 
 - **Config** es el único módulo que lee `PropertiesService`.
-- **Repositorios** son el único lugar que llama a `Drive.*` y `Sheets.*`. No exponen borrar, mover ni compartir.
+- **Repositorios** son el único lugar que llama a `Drive.*` y `Sheets.*`. No exponen borrar ni compartir; `moveFolder` solo archiva expedientes propios de TEST.
 - **Servicios** contienen la lógica; siempre pasan por `Identity.assertAuthorized()` y `EnvironmentGuard` antes de escribir.
 - **API** valida acceso y convierte errores en `{error, code}` para la interfaz.
 - **Utils** no usa servicios de Google para poder probarse en Node.

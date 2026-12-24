@@ -2,48 +2,77 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadGas } = require('../helpers/gas-loader');
 
-function setup(matches = []) {
-  const calls = { list: [], create: [], media: [] };
+function setup(matches = [], options = {}) {
+  const calls = { list: [], create: [], media: [], update: [] };
   const ctx = loadGas(['00_config/Constants.js', '03_repositories/DriveRepository.js'], {
     Drive: { Files: {
-      list: (request) => { calls.list.push(request); return { files: matches }; },
-      create: (resource, media, options) => { calls.create.push(resource); calls.media.push({ media, options }); return { id: 'drive-created-id', webViewLink: 'https://drive.test/file/drive-created-id' }; },
-      get: () => ({ id: 'drive-existing-id', trashed: false })
+      list: (request) => {
+        calls.list.push(request);
+        const byName = request.q.indexOf("name = '") === 0;
+        return { files: byName ? (options.sameName || []) : matches };
+      },
+      create: (resource, media, opts) => { calls.create.push(resource); calls.media.push({ media, options: opts }); return { id: 'drive-created-id', webViewLink: 'https://drive.test/file/drive-created-id' }; },
+      get: () => options.meta || { id: 'drive-existing-id', trashed: false },
+      update: (resource, id, media, opts) => { calls.update.push({ resource, id, opts }); return { id }; }
     } }
   });
   return { drive: ctx.DriveRepository, calls };
 }
 
-const spec = { name: 'PR-LV-CASA-CHL', parentId: 'authorized-test-root', role: 'PROPERTY_ROOT', propertyId: '11111111-1111-4111-8111-111111111111', env: 'TEST' };
+const spec = { name: 'PR-LV-CASA-CHL', parentId: 'authorized-test-root', role: 'EXP_COMERCIAL', propertyId: '11111111-1111-4111-8111-111111111111', operationId: '33333333-3333-4333-8333-333333333333', env: 'TEST' };
 
-test('ensureFolder busca por padre, entorno, propiedad y rol antes de crear', () => {
+test('ensureFolder busca por marcadores y crea con operationId', () => {
   const s = setup();
   assert.equal(s.drive.ensureFolder(spec), 'drive-created-id');
-  assert.equal(s.calls.list.length, 1);
-  assert.match(s.calls.list[0].q, /'authorized-test-root' in parents/);
-  assert.equal(s.calls.create.length, 1);
+  assert.match(s.calls.list[0].q, /properliaPropertyId/);
+  assert.match(s.calls.list[0].q, /properliaFolderRole/);
+  assert.doesNotMatch(s.calls.list[0].q, /name = /);
+  assert.equal(s.calls.create[0].parents[0], 'authorized-test-root');
   assert.equal(s.calls.create[0].appProperties.properliaEnv, 'TEST');
-  assert.equal(s.calls.create[0].appProperties.properliaPropertyId, spec.propertyId);
   assert.equal(s.calls.create[0].appProperties.properliaFolderRole, spec.role);
+  assert.equal(s.calls.create[0].appProperties.properliaOperationId, spec.operationId);
 });
 
-test('ensureFolder reutiliza una coincidencia y rechaza duplicados', () => {
-  const tags = { properliaApp: 'properlia', properliaEnv: 'TEST', properliaPropertyId: spec.propertyId, properliaFolderRole: spec.role };
-  const existing = setup([{ id: 'existing-folder', appProperties: tags }]);
+test('ensureFolder reutiliza una coincidencia y bloquea duplicados, padres ajenos y carpetas no gestionadas', () => {
+  const existing = setup([{ id: 'existing-folder', parents: [spec.parentId] }]);
   assert.equal(existing.drive.ensureFolder(spec), 'existing-folder');
   assert.equal(existing.calls.create.length, 0);
   const duplicate = setup([{ id: 'folder-a' }, { id: 'folder-b' }]);
   assert.throws(() => duplicate.drive.ensureFolder(spec), { code: 'DUPLICATE_FOLDER_MATCH' });
-  assert.equal(duplicate.calls.create.length, 0);
-  const unmanaged = setup([{ id: 'manual-folder', appProperties: {} }]);
+  const moved = setup([{ id: 'moved', parents: ['other-parent'] }]);
+  assert.throws(() => moved.drive.ensureFolder(spec), { code: 'FOLDER_PARENT_MISMATCH' });
+  const unmanaged = setup([], { sameName: [{ id: 'manual-folder' }] });
   assert.throws(() => unmanaged.drive.ensureFolder(spec), { code: 'UNMANAGED_FOLDER_CONFLICT' });
-  assert.equal(unmanaged.calls.create.length, 0);
+  [duplicate, moved, unmanaged].forEach((s) => assert.equal(s.calls.create.length, 0));
 });
 
 test('ensureFolder rechaza especificaciones fuera de TEST antes de llamar a Drive', () => {
   const s = setup();
   assert.throws(() => s.drive.ensureFolder({ ...spec, env: 'PROD' }), { code: 'INVALID_FOLDER_SPEC' });
   assert.equal(s.calls.list.length, 0);
+});
+
+const move = { folderId: 'folder-to-move', fromParentId: 'from-id', toParentId: 'to-id', name: 'COMERCIAL', propertyId: spec.propertyId, env: 'TEST' };
+const meta = (extra) => ({ id: 'folder-to-move', name: 'PR-LV-CASA-CHL', mimeType: 'application/vnd.google-apps.folder', parents: ['from-id'],
+  appProperties: { properliaApp: 'properlia', properliaEnv: 'TEST', properliaPropertyId: spec.propertyId }, ...extra });
+
+test('moveFolder mueve y renombra, y repetirlo no vuelve a escribir', () => {
+  const s = setup([], { meta: meta() });
+  s.drive.moveFolder(move);
+  assert.equal(s.calls.update[0].opts.addParents, 'to-id');
+  assert.equal(s.calls.update[0].opts.removeParents, 'from-id');
+  assert.equal(s.calls.update[0].resource.name, 'COMERCIAL');
+  const done = setup([], { meta: meta({ parents: ['to-id'], name: 'COMERCIAL' }) });
+  done.drive.moveFolder(move);
+  assert.equal(done.calls.update.length, 0);
+});
+
+test('moveFolder rechaza carpetas ajenas o fuera de lugar', () => {
+  const foreign = setup([], { meta: meta({ appProperties: {} }) });
+  assert.throws(() => foreign.drive.moveFolder(move), { code: 'UNMANAGED_FOLDER_CONFLICT' });
+  const elsewhere = setup([], { meta: meta({ parents: ['otro'] }) });
+  assert.throws(() => elsewhere.drive.moveFolder(move), { code: 'FOLDER_PARENT_MISMATCH' });
+  assert.equal(foreign.calls.update.length + elsewhere.calls.update.length, 0);
 });
 
 test('crea documentos con metadatos de idempotencia dentro de la carpeta TEST recibida', () => {

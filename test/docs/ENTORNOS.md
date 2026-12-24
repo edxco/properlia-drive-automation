@@ -36,9 +36,12 @@ Las propiedades de autorización se editan a mano en *Configuración del proyect
 ## Estructura de recursos TEST
 
 ```
-Mi unidad/
-└── [TEST] Properlia/
-    ├── [TEST] Properlia - Registro        (pestañas: Registro, Auditoria, Pruebas)
-    └── [TEST] Prueba de integración <fecha>/
-        └── [TEST] Prueba de integración <fecha> - Hoja
+[TEST] Properlia/
+├── [TEST] Registro Central - Acceso restringido/
+│   └── [TEST] Properlia - Registro Central   (Propiedades, Propietarios, Documentos, Auditoria)
+├── PROPIEDADES COMERCIAL/
+├── PROPIEDADES JURÍDICO/
+└── PROPIEDADES FINALIZADAS/
 ```
+
+Las tres últimas las crea la aplicación al preparar el primer expediente. Ver `CONTRATO-CICLO-DOCUMENTAL.md`.

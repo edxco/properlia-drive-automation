@@ -42,9 +42,9 @@ No se pedirá: scope `auth/drive`, scope `auth/drive.readonly`, unidad compartid
 
 ## P-08 — pasos manuales pendientes
 
-1. **Tercer registrador confirmado:** `eduardiximo@gmail.com` (se puede sustituir más adelante actualizando las listas y los permisos).
-2. **Correos identificados:** Leslie `leslie.cabrera@kwmexico.mx`; segundo registrador `eduardon.baeza@gmail.com` (conservar exactamente el correo proporcionado hasta que se confirme una corrección); tercer registrador `eduardiximo@gmail.com`.
-3. Confirmar en Script Properties las listas: `REGISTRAR_EMAILS=leslie.cabrera@kwmexico.mx,eduardon.baeza@gmail.com,eduardiximo@gmail.com` y `DUPLICATE_APPROVER_EMAILS=leslie.cabrera@kwmexico.mx`.
+1. **Tercer registrador confirmado:** `eduardo.baeza@yahoo.com` (se puede sustituir más adelante actualizando las listas y los permisos).
+2. **Correos identificados:** Leslie `leslie.cabrera@kwmexico.mx`; segundo registrador `eduardon.baeza@gmail.com` (conservar exactamente el correo proporcionado hasta que se confirme una corrección); tercer registrador `eduardo.baeza@yahoo.com`.
+3. Confirmar en Script Properties las listas: `REGISTRAR_EMAILS=leslie.cabrera@kwmexico.mx,eduardon.baeza@gmail.com,eduardo.baeza@yahoo.com` y `DUPLICATE_APPROVER_EMAILS=leslie.cabrera@kwmexico.mx`.
 4. Compartir `[TEST] Properlia - Registro Central` como Editor con las tres cuentas. Es un cambio de permisos de Google Sheets y requiere autorización explícita.
 5. Sincronizar el código P-08 al proyecto `Properlia [TEST]` después de revisar el diff; nunca hacer push desde una copia anterior a T7.
 6. Validar que `USER_ACCESSING`/`ANYONE` quedó en el manifiesto online.

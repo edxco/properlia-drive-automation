@@ -346,3 +346,14 @@ test('updateById protege los identificadores y rechaza campos desconocidos', () 
   assert.throws(() => s.repository.updateById(p.id, { campoInventado: true }), { code: 'UNKNOWN_PROPERTY_FIELD' });
   assert.equal(s.calls.batches.length, 0);
 });
+
+test('updateByIdAndAppendAudit escribe propiedad y auditoría en un solo batch', () => {
+  const p = property();
+  const s = setup({ Propiedades: [p] });
+  s.repository.updateByIdAndAppendAudit(p.id, { estatus: 'Suspendida' }, audit({ evento: 'PROPIEDAD_SUSPENDIDA' }));
+  assert.equal(s.calls.batches.length, 1);
+  assert.equal(s.calls.batches[0].requests.length, 2);
+  assert.equal(s.tabs.Propiedades[1][7], 'Suspendida');
+  assert.equal(s.tabs.Auditoria.length, 2);
+  assert.throws(() => s.repository.updateByIdAndAppendAudit(p.id, { estatus: 'Activa' }), { code: 'AUDIT_EVENT_REQUIRED' });
+});

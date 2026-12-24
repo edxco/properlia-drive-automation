@@ -62,38 +62,65 @@ function api_findPropertyForDocuments(key) {
   });
 }
 
-/** Recibe un documento obligatorio de propiedad en la carpeta Jurídico de TEST. */
-function api_receivePropertyDocument(form) {
+/** Recibe un documento de propietario o de propiedad en el expediente Jurídico de TEST. */
+function api_receiveDocument(form) {
   return safe_(function () {
     Identity.assertCanRegister();
-    return DocumentLifecycleFactory.create().receivePropertyDocument(form);
+    return DocumentLifecycleFactory.create().receiveDocument(form);
   });
 }
 
-/** Verifica un documento de propiedad recibido; cualquier registrador autorizado puede hacerlo. */
-function api_verifyPropertyDocument(request) {
+/** Verifica un documento en revisión. */
+function api_verifyDocument(request) {
   return safe_(function () {
     Identity.assertCanRegister();
     request = request && typeof request === 'object' ? request : {};
-    return DocumentLifecycleFactory.create().verifyPropertyDocument(request);
+    return DocumentLifecycleFactory.create().verifyDocument(request);
   });
 }
 
-/** Rechaza un documento de propiedad en revisión y solicita una nueva carga. */
-function api_rejectPropertyDocument(request) {
+/** Rechaza un documento en revisión y solicita una nueva carga. */
+function api_rejectDocument(request) {
   return safe_(function () {
     Identity.assertCanRegister();
     request = request && typeof request === 'object' ? request : {};
-    return DocumentLifecycleFactory.create().rejectPropertyDocument(request);
+    return DocumentLifecycleFactory.create().rejectDocument(request);
   });
 }
 
-/** Crea bajo demanda una subcarpeta de contenido aprobada. */
-function api_ensurePropertySubfolder(request) {
+/** Marca «No aplica» un documento opcional. */
+function api_markDocumentNotApplicable(request) {
   return safe_(function () {
     Identity.assertCanRegister();
     request = request && typeof request === 'object' ? request : {};
-    return DocumentLifecycleFactory.create().ensureOptionalFolder(request.propertyId, request.role, request.operationId);
+    return DocumentLifecycleFactory.create().markNotApplicable(request);
+  });
+}
+
+/** Suspende una propiedad sin mover carpetas. */
+function api_suspendProperty(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().suspend(request);
+  });
+}
+
+/** Reactiva una propiedad suspendida. */
+function api_reactivateProperty(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().reactivate(request);
+  });
+}
+
+/** Finaliza por venta o renta y archiva ambos expedientes. */
+function api_finalizeProperty(request) {
+  return safe_(function () {
+    Identity.assertCanRegister();
+    request = request && typeof request === 'object' ? request : {};
+    return DocumentLifecycleFactory.create().finalize(request);
   });
 }
 
